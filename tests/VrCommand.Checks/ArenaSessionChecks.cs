@@ -275,6 +275,48 @@ internal static class ArenaSessionChecks
         arena.Tick(.81);
         check(arena.World.Snapshot().Players.Where(p => p.Connected).Select(p => p.Id).ToHashSet()
             .SetEquals([target.Id, peer.Id]), $"{mode} peers still expire on their own last accepted pose");
+
+        // The game may see several operator actions in one management poll.
+        var departed = roster.Single(p => p.RoomId == 5 && p.Seat == 0);
+        var retained = roster.Single(p => p.RoomId == 5 && p.Seat == 2);
+        var retainedClient = Client(retained.RoomId, retained.Seat);
+        var retainedHead = arena.World.PlayerSnapshot(retained.Id).Head;
+        check(arena.Pose(retainedClient, retainedHead, retainedHead + forward * .2f, forward, .82, true),
+            $"{mode} retained seat has a fresh pose away from spawn before roster edits");
+        manager.Leave(session.Id, departed.Id);
+        manager.Leave(session.Id, target.Id);
+        manager.Join(session.Id, target.Id, "Moved player", 5, HeadsetKind.Quest3);
+        var moved = manager.Get(session.Id).Players.Single(p => p.Id == target.Id);
+        var movedSpawn = ArenaSession.Spawn(moved.RoomId, moved.Seat);
+        var prior = arena.World.Snapshot().Players;
+        void CheckRetainedPeers() =>
+            check(prior.Where(p => p.Id != target.Id && p.Id != departed.Id).All(p =>
+            {
+                var current = arena.World.PlayerSnapshot(p.Id);
+                return current.Connected == p.Connected && current.Head.Equals(p.Head)
+                    && current.Muzzle.Equals(p.Muzzle) && current.Forward.Equals(p.Forward);
+            }), $"{mode} roster edit retains fresh and expired peer poses");
+        arena.Apply(Snapshot());
+        CheckRetainedPeers();
+        check(moved.Seat == departed.Seat && moved.AdmissionId != receipt.Player.AdmissionId
+            && arena.World.Snapshot().Players.All(p => p.Id != departed.Id)
+            && !arena.World.PlayerSnapshot(target.Id).Connected && arena.World.PlayerSnapshot(target.Id).Head.Equals(movedSpawn)
+            && !arena.Pose(101, movedSpawn, movedSpawn, forward, .83, true)
+            && !arena.Pose(Client(5, departed.Seat), movedSpawn, movedSpawn, forward, .83, true)
+            && arena.Connect(102, target.Id, 5, moved.Seat, moved.AdmissionId),
+            $"{mode} coalesced leave and reseat discard old bindings and start the moved seat at its new origin");
+        var newcomer = Guid.NewGuid();
+        manager.Join(session.Id, newcomer, "Incoming player", 5, HeadsetKind.Quest3);
+        arena.Apply(Snapshot());
+        CheckRetainedPeers();
+        check(!arena.World.PlayerSnapshot(newcomer).Connected && arena.World.PlayerSnapshot(newcomer).Head.Equals(spawn)
+            && arena.Pose(102, movedSpawn, movedSpawn, forward, .9, true),
+            $"{mode} filling the vacancy starts the new seat offline and preserves the moved player's new binding");
+        arena.Tick(1.31);
+        check(arena.World.PlayerSnapshot(retained.Id).Connected, $"{mode} joining and leaving preserve the peer's original pose time");
+        arena.Tick(1.33);
+        check(!arena.World.PlayerSnapshot(retained.Id).Connected && arena.World.PlayerSnapshot(target.Id).Connected,
+            $"{mode} a roster refresh cannot extend the retained peer's tracking timeout");
     }
 
     private static void LinkedRoomPolicies(Action<bool, string> check, Mission original)

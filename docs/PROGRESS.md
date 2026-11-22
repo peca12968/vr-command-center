@@ -1,5 +1,11 @@
 # 開發進度
 
+## 2026-11-22 準備場多人進出時保留原位追蹤
+
+五房聯線測試重現了同一批名冊更新含離場與換座時，遊戲端會清除其他玩家位置的問題。現在重建準備場名冊時，玩家、房間、座位及入場資格四者相符才沿用姿態、連線與原有追蹤期限。換座玩家從新座位起點報到，新加入的玩家等待自己的第一筆姿態。單房五席及五房 25 席都驗證了原位玩家的位置、朝向、連線及逾時狀態。 [修正前紀錄](../artifacts/roster-tracking-continuity/before-checks.log) · [修正後紀錄](../artifacts/roster-tracking-continuity/after-checks.log)
+
+使用 Unity 6000.3.27f1 隨附編譯器及原 Windows、Android 玩家編譯設定，分別編譯共用模擬的全部 26 個來源檔。首次直接代入一般檢查程式時，組件版本不符而無法載入。以相符版本重建檢查程式後，在 PC 上分別載入兩個 Unity 編譯出的模擬組件，各通過 1,210 項領域檢查。Unity Editor 的無人值守查核回報防火牆通知已啟用，本輪僅編譯共用模擬組件。完整遊戲安裝包及頭盔實測待驗。 [Windows 組件測試](../artifacts/roster-tracking-continuity/windows/compatible-checks.log) · [Android 組件測試](../artifacts/roster-tracking-continuity/android/compatible-checks.log)
+
 ## 2026-11-22 換機時保留其他席位的追蹤
 
 五房聯線的回歸測試先重現了一席換機就清除其他 24 席姿態的問題。遊戲共用模擬現會在玩家、房號及座位相同而入場資格換發時，只清除換機席的舊連線及姿態。其餘玩家保留原位置、方向與各自的最後追蹤時間。單房五席與聯線 25 席皆驗證舊連線遲到的斷線通知、重複名冊更新與追蹤到期。修正後 1,196 項領域檢查通過。 [修正前紀錄](../artifacts/headset-tracking-handoff-031310/before-checks.log) · [修正後紀錄](../artifacts/headset-tracking-handoff-031310/after-checks.log)

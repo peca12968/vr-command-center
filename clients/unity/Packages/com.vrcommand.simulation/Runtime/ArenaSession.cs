@@ -51,7 +51,6 @@ namespace VrCommand.Simulation
         private sealed class Binding
         {
             internal Guid Player;
-            internal Guid Admission;
             internal double LastPose = double.NegativeInfinity;
             internal ulong LastInput;
         }
@@ -148,8 +147,9 @@ namespace VrCommand.Simulation
                 || pair.Value.roomId != value.roomId || pair.Value.seat != value.seat);
             if (World != null && (!SameProps(props, nextProps.ToArray()) || (phase == WorldPhase.Preparing && World.Phase != WorldPhase.Preparing)))
                 throw new InvalidOperationException("Mission geometry cannot change after server initialization.");
-            if (World != null && World.Phase != WorldPhase.Preparing && nextRoster.Any(pair => !roster.ContainsKey(pair.Key)
-                || roster[pair.Key].roomId != pair.Value.roomId || roster[pair.Key].seat != pair.Value.seat || roster[pair.Key].admissionId != pair.Value.admissionId))
+            bool RetainedAdmission(Guid player, ManagedPlayer entry) => roster.TryGetValue(player, out var previous)
+                && previous.roomId == entry.roomId && previous.seat == entry.seat && previous.admissionId == entry.admissionId;
+            if (World != null && World.Phase != WorldPhase.Preparing && nextRoster.Any(pair => !RetainedAdmission(pair.Key, pair.Value)))
                 throw new InvalidOperationException("New roster bodies require Preparing.");
 
             var rebuilt = World == null || (World.Phase == WorldPhase.Preparing && changedSeats);
@@ -161,8 +161,12 @@ namespace VrCommand.Simulation
                 var candidate = new ArenaWorld(orderedRooms, geometry);
                 foreach (var pair in nextRoster)
                 {
-                    candidate.AddPlayer(pair.Key, pair.Value.roomId, Spawn(pair.Value.roomId, pair.Value.seat));
-                    candidate.SetPlayerConnected(pair.Key, false);
+                    var entry = pair.Value;
+                    var retained = RetainedAdmission(pair.Key, entry) ? World!.PlayerSnapshot(pair.Key) : null;
+                    candidate.AddPlayer(pair.Key, entry.roomId, retained?.Head ?? Spawn(entry.roomId, entry.seat));
+                    if (retained != null)
+                        candidate.SetPlayerPose(pair.Key, retained.Head, retained.Muzzle, retained.Forward);
+                    candidate.SetPlayerConnected(pair.Key, retained?.Connected ?? false);
                 }
                 var slots = new SortedDictionary<int, Guid>();
                 var generation = SpawnAvailable(candidate, orderedRooms, slots, snapshot.enemies.count, id, enemyGeneration);
@@ -170,7 +174,6 @@ namespace VrCommand.Simulation
                 World = candidate; props = geometry; roomIds = orderedRooms; enemySlots = slots;
                 enemyGeneration = generation;
                 enemyTarget = snapshot.enemies.count; nextReinforcementTick = ReinforcementIntervalTicks;
-                foreach (var binding in connections.Values) binding.LastPose = double.NegativeInfinity;
             }
             else if (World!.Phase != WorldPhase.Ended && snapshot.enemies.count != enemyTarget)
             {
@@ -180,7 +183,7 @@ namespace VrCommand.Simulation
                 if (phase != WorldPhase.Ended) TryReinforce();
             }
             foreach (var connection in connections.Where(pair => !nextRoster.TryGetValue(pair.Value.Player, out var entry)
-                || entry.admissionId != pair.Value.Admission.ToString("D")).Select(pair => pair.Key).ToArray())
+                || !RetainedAdmission(pair.Value.Player, entry)).Select(pair => pair.Key).ToArray())
             {
                 if (rebuilt) connections.Remove(connection); // The replacement world already omits this body.
                 else Disconnect(connection);
@@ -242,7 +245,7 @@ namespace VrCommand.Simulation
             if (World == null || World.Phase == WorldPhase.Ended || ClockDue || connections.ContainsKey(connection)
                 || connections.Values.Any(binding => binding.Player == player) || !roster.TryGetValue(player, out var entry)
                 || admission == Guid.Empty || entry.admissionId != admission.ToString("D") || entry.roomId != room || entry.seat != seat) return false;
-            connections.Add(connection, new Binding { Player = player, Admission = admission }); return true;
+            connections.Add(connection, new Binding { Player = player }); return true;
         }
         public void Disconnect(ulong connection)
         {
