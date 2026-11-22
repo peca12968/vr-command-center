@@ -970,6 +970,7 @@ def main():
     parser.add_argument('--report', type=Path, help='New path for a JSON verification report')
     parser.add_argument('--departed-clip', type=Path, help='New output file for the verified synthetic player clip')
     parser.add_argument('--transfer-clip', type=Path, help='New output file for the verified linked-room transfer clip')
+    parser.add_argument('--transfer-html', type=Path, help='New self-contained player exported by the packaged API for that transfer')
     parser.add_argument('--environment-clips', type=Path, help='New directory for the six verified replay exports')
     parser.add_argument('--segmented-replay-exports', type=Path, help='Also export and verify a dense 301-frame player ZIP for two scopes')
     parser.add_argument('--volume-exports', type=Path, help='Verify full coverage beyond player frame and byte limits')
@@ -989,6 +990,12 @@ def main():
         with venue.start():
             clips = {}
             assert venue.request(transfer_route) == transfer_clip
+            if args.transfer_html:
+                with venue.response(transfer_route.removesuffix('.json') + '.html') as response:
+                    assert response.headers.get_content_type() == 'text/html'
+                    transfer_html = response.read()
+                part, = re.findall(rb'<script type="application/json" data-player-replay-part>([^<]+)</script>', transfer_html)
+                assert json.loads(part) == transfer_clip
             for handoff in handoffs:
                 closure = venue.request('/api/venue/closure/' + handoff['closureRequestId'])
                 archived, = [row for row in closure['batch']['sessions'] if row['sessionId'] == handoff['sessionId']]
@@ -1029,6 +1036,9 @@ def main():
     if args.transfer_clip:
         with args.transfer_clip.open('x', encoding='utf-8') as output:
             json.dump(transfer_clip, output)
+    if args.transfer_html:
+        with args.transfer_html.open('xb') as output:
+            output.write(transfer_html)
     if args.report:
         with args.report.open('x', encoding='utf-8') as output:
             json.dump(summary, output, indent=2)

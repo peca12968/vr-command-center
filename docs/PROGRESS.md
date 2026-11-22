@@ -1,5 +1,11 @@
 # 開發進度
 
+## 2026-11-22 場館套件 0.31.311 與可直接開啟的跨房回放
+
+管理服務從本版來源重新封裝，控制台及離線播放器均包含玩家跨房修正。完整場館 ZIP 為 293,285,522 位元組，SHA-256 為 `486c6e8e92489543087f8b4a9a3a01cf5dabae7136afd6eb0fcb3496fa3d0287`。解壓到新目錄後，逐檔核對全部 1,297 個檔案。Windows 遊戲與 Quest APK 沿用 0.50.12，因此較早的準備場席位追蹤修正仍須等遊戲重新建置。 [完整場館包](../artifacts/venue-replay-031311/VRCommand-Venue-0.31.311.zip) · [逐檔驗證](../artifacts/venue-replay-031311/install.json)
+
+從解壓目錄啟動管理服務，透過本機 IPC 驗證五房獨立及聯線各 25 個模擬席位。服務重啟後，直接匯出內含錄影的 HTML。以中斷網路的 Chromium 開啟該檔即自動載入五格，第一房玩家第 3 格在第五房入鏡，第 4 格事件只出現在第五房。現場包內的空白播放器另通過跨房跟隨、書籤及分冊操作測試。 [跨房回放示範](../artifacts/venue-replay-031311/Room-transfer.html) · [五房測試](../artifacts/venue-replay-031311/five-rooms.json) · [離線開啟結果](../artifacts/venue-replay-031311/example-browser.log)
+
 ## 2026-11-22 玩家跨房後的跟隨與事件回放
 
 修正玩家回放只索引首次出現房間的問題。現在玩家離開第一房並在第五房重新入場後，兩房都能選到同一位玩家，全場清單保留一列。房內編號依各房首次出現順序分配。舊片段中無從判定房號的事件仍可在全場查看。 [離線播放器](../artifacts/replay-room-transfer/VRCommand-Replay.html) · [操作方式](WORLD_RECORDING.md#讓玩家開啟回放)
