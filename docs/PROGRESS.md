@@ -1,5 +1,11 @@
 # 開發進度
 
+## 2026-11-22 跨房玩家的逐格血量與最終戰績
+
+控制台 0.31.312 的網頁及離線播放器會在跟隨玩家時顯示該格房號、血量，以及有記錄的彈匣與備彈數。跨房、跳格及反向回看都從目前畫格取值，當格缺席時清除顯示。單檔範例中，玩家在第一房入場，第五房第 3 格血量 100，第 4 格降至 80。個人與第五房 CSV 均記載中彈 1 次、耗損 20。第一房的最終 CSV 只有場次列。關場後重新啟動服務再下載，報表逐位元組一致。 [離線示範](../artifacts/venue-player-state-031312/Replay.html) · [個人戰績](../artifacts/venue-player-state-031312/csv/player.csv) · [第五房戰績](../artifacts/venue-player-state-031312/csv/room-5.csv)
+
+完整場館包解壓後核對 1,297 個檔案，使用其中的管理服務以本機 IPC 完成五房獨立與聯線各 25 個模擬席位。Chromium 離線開啟該服務匯出的 HTML，比對封存席位、個人 CSV 與實際畫面。首輪測試在播放器讀取並移除內嵌資料後才尋找該元素，因此逾時。改為從同一份 HTML 核對場次與串流，再從畫面核對逐格數值後通過。模型測試 144 項通過。Windows 遊戲及 Quest APK 沿用 0.50.12，頭盔、跨機及廠商設備待實測。 [完整場館包](../artifacts/venue-player-state-031312/VRCommand-Venue-0.31.312.zip) · [安裝核對](../artifacts/venue-player-state-031312/install.json) · [瀏覽器核對](../artifacts/venue-player-state-031312/score-browser-final.log)
+
 ## 2026-11-22 場館套件 0.31.311 與可直接開啟的跨房回放
 
 管理服務從本版來源重新封裝，控制台及離線播放器均包含玩家跨房修正。完整場館 ZIP 為 293,285,522 位元組，SHA-256 為 `486c6e8e92489543087f8b4a9a3a01cf5dabae7136afd6eb0fcb3496fa3d0287`。解壓到新目錄後，逐檔核對全部 1,297 個檔案。Windows 遊戲與 Quest APK 沿用 0.50.12，因此較早的準備場席位追蹤修正仍須等遊戲重新建置。 [完整場館包](../artifacts/venue-replay-031311/VRCommand-Venue-0.31.311.zip) · [逐檔驗證](../artifacts/venue-replay-031311/install.json)

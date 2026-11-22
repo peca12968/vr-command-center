@@ -240,9 +240,53 @@ async function checkVolumeContinuity(browser, templatePath) {
   }
 }
 
+async function checkTransferResult(browser, html, reports) {
+  const { matchesDebriefCsv } = await import('../../src/VrCommand.Api/wwwroot/console/report-csv.js');
+  const room = JSON.parse(await readFile(resolve(reports, 'room-5-seats.json'), 'utf8'));
+  const [seat] = room.players;
+  assert.equal(room.players.length, 1);
+  const { playerId, name, score } = seat;
+  assert.ok(matchesDebriefCsv(await readFile(resolve(reports, 'player.csv')), { room, playerId, name, score,
+    throughSequence: room.throughSequence, throughCombatSequence: room.finalStreamSequence }));
+  const page = await browser.newPage({ offline: true });
+  const url = pathToFileURL(resolve(html)).href;
+  const errors = [];
+  page.on('request', r => { if (r.url() !== url) errors.push(r.url()); });
+  page.on('pageerror', e => errors.push(e.message));
+  const field = name => page.locator('#player-replay-' + name);
+  await page.goto(url);
+  await field('message').filter({ hasText: '已載入 5 格' }).waitFor();
+  const data = (await readFile(html, 'utf8')).match(/<script type="application\/json" data-player-replay-part>([^<]+)<\/script>/);
+  assert.ok(data);
+  const clip = JSON.parse(data[1]);
+  assert.equal(clip.header.sessionId, room.sessionId);
+  assert.equal(clip.header.streamId, room.streamId);
+  await field('room').selectOption('5');
+  await field('follow').selectOption(playerId);
+  assert.ok(await field('player-state').isHidden());
+  await field('follow-next').click();
+  assert.match(await field('frame').innerText(), /第 3 格/);
+  assert.equal(await field('player-state').innerText(), '房間 5 · 血量 100／100 · 彈匣 30 · 備彈 90');
+  await field('event-next').click();
+  assert.match(await field('frame').innerText(), /第 4 格/);
+  assert.equal(await field('player-state').innerText(), `房間 5 · 血量 ${score.health}／100 · 彈匣 30 · 備彈 90`);
+  assert.equal(100 - score.health, score.damageTaken);
+  await field('room').selectOption('1');
+  await field('follow').selectOption(playerId);
+  assert.ok(await field('player-state').isHidden());
+  await field('follow-back').click();
+  assert.equal(await field('player-state').innerText(), '房間 1 · 血量 100／100 · 彈匣 30 · 備彈 90');
+  assert.deepEqual(errors, []);
+  console.log('PASS: sealed personal CSV, room seat receipt, and offline HTML agree on the transferred player and their health.');
+}
+
 async function main() {
   const browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   try {
+    if (process.argv[2] === '--transfer-result') {
+      await checkTransferResult(browser, process.argv[3], process.argv[4]);
+      return;
+    }
     await checkBookmarks(browser, pathToFileURL(resolve(process.argv[2])).href);
     await checkVolumeContinuity(browser, resolve(process.argv[2]));
     await checkSparsePlayback(browser, pathToFileURL(resolve(process.argv[2])).href);
@@ -256,7 +300,7 @@ async function main() {
     const transfer = fixture();
     transfer.clipName = '開場前跨房';
     const [traveller, peer] = transfer.packets[0].frame.players;
-    const arrived = { ...peer, id: traveller.id };
+    const arrived = { ...peer, id: traveller.id, health: 80, magazine: 0, reserve: 12 };
     transfer.packets[0].frame.phase = transfer.packets[1].frame.phase = 'Preparing';
     transfer.packets[1].events = [];
     transfer.packets[2].frame.players = [peer, arrived];
@@ -268,14 +312,21 @@ async function main() {
     assert.equal(await control('follow').locator('option').count(), 3);
     await control('room').selectOption('5');
     await control('follow').selectOption(traveller.id);
+    assert.ok(await control('player-state').isHidden());
     await control('follow-next').click();
     assert.match(await control('frame').innerText(), /第 12 格/);
     assert.equal(await control('follow-status').innerText(), '');
+    assert.equal(await control('player-state').innerText(), '房間 5 · 血量 80／100 · 彈匣 0 · 備彈 12');
     assert.equal(await control('event-count').innerText(), '1 個事件畫格');
     await control('room').selectOption('1');
     await control('follow').selectOption(traveller.id);
     await control('follow-back').click();
     assert.match(await control('frame').innerText(), /第 10 格/);
+    assert.equal(await control('player-state').innerText(), '房間 1 · 血量 100／100');
+    await control('next').click();
+    assert.ok(await control('player-state').isHidden());
+    await control('follow').selectOption('');
+    assert.equal(await control('player-state').textContent(), '');
     assert.match(await control('event-count').innerText(), /沒有符合/);
     console.log('PASS: one venue follow option per player, destination and origin appearances, frame-local events after transfer');
     const load = async () => {

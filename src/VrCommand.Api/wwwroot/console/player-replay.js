@@ -115,11 +115,20 @@ function updateRoomEvents() {
 }
 
 function updateFollow(position) {
-  const present = followedFrames.includes(position);
+  const id = follow.value;
+  const player = id && replay?.packets[position]?.frame.players.find(p =>
+    p.id === id && (room.value === 'all' || p.roomId === Number(room.value)));
+  const present = Boolean(player);
+  const state = $('player-state');
+  state.hidden = !present;
+  const fields = player ? [`房間 ${player.roomId}`, `血量 ${player.health}／100`] : [];
+  if (player && Number.isInteger(player.magazine) && player.magazine >= 0) fields.push(`彈匣 ${player.magazine}`);
+  if (player && Number.isInteger(player.reserve) && player.reserve >= 0) fields.push(`備彈 ${player.reserve}`);
+  const summary = fields.join(' · ');
+  if (state.textContent !== summary) state.textContent = summary;
   const missing = followedFrames.length > 0 && !present;
   $('follow-back').hidden = !missing || followedFrames[0] >= position;
   $('follow-next').hidden = !missing || followedFrames.at(-1) <= position;
-  const id = follow.value;
   if (!id) return;
   scene.selected = present ? 'p:' + id : '';
   scene.follow = present;

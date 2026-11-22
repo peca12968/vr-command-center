@@ -719,7 +719,7 @@ def check_room_transfer_replay(venue, mission_id):
         venue.phase('Begin', 'begin')
         source.state = venue.request(route)
         source.publish(damage=True)
-        venue.phase('End', 'end')
+        end = venue.phase('End', 'end')
         source.state = venue.request(route)
         source.publish()
         source.seal()
@@ -732,7 +732,63 @@ def check_room_transfer_replay(venue, mission_id):
         assert [[p['roomId'] for p in packet['frame']['players'] if p['id'] == traveller] for packet in data['packets']] == [
             [current] if current is not None and room in (None, current) else [] for current in (1, None, 5, 5, 5)]
         assert [p['sequence'] for p in data['packets'] for e in p['events'] if e['playerId'] == traveller] == ([] if room == 1 else [4])
-    return export, full
+    witness = {'sessionId': session['id'], 'requestId': end['requestId'], 'playerId': traveller,
+               'originalAdmission': original['admissionId'], 'finalAdmission': replacement['admissionId']}
+    return export, full, witness
+
+
+def check_transfer_scores(venue, witness):
+    session, batch, player = (witness[key] for key in ('sessionId', 'requestId', 'playerId'))
+    base = '/api/venue/closure/' + batch
+    route = '/api/sessions/' + session
+    def csv_report(url):
+        with venue.response(url) as response:
+            assert response.headers.get_content_type() == 'text/csv'
+            return response.read()
+
+    personal = csv_report(route + f'/players/{player}/report.csv')
+    assert personal == csv_report(base + '/rooms/5/seats/1/report.csv')
+    with venue.response(base + '/rooms/1/seats/1/report.csv', status=404):
+        pass
+    documents = {'player.csv': personal}
+    for room in (1, 5):
+        documents[f'room-{room}.csv'] = csv_report(base + f'/rooms/{room}/report.csv')
+    def only_row(name):
+        row, = csv.DictReader(io.StringIO(documents[name].decode('utf-8-sig'), newline=''))
+        assert row['sessionId'] == session
+        return row
+    origin, destination, individual = (only_row(key) for key in ('room-1.csv', 'room-5.csv', 'player.csv'))
+    assert (origin['rowType'], origin['reportRoomId'], origin['playerId']) == ('Session', '1', '')
+    assert destination['reportRoomId'] == '5'
+    assert {key: destination[key] for key in individual} == individual
+    assert (individual['rowType'], individual['playerId'], individual['playerRoomId'], individual['playerName']) == (
+        'Player', player, '5', 'Player 5')
+    expected = {'hitsReceived': 1, 'damageTaken': 20, 'health': 80, 'ammoUsed': 0, 'shotsHit': 0, 'kills': 0, 'accuracyPercent': 0}
+    assert all(float(individual[key]) == value for key, value in expected.items())
+    seat_route = base + '/rooms/5/debrief-receipts?includeScores=true&includePlayerIds=true'
+    with venue.response(seat_route) as response:
+        documents['room-5-seats.json'] = response.read()
+    seats = json.loads(documents['room-5-seats.json'])
+    entry, = seats['players']
+    assert (entry['playerId'], entry['seat'], entry['score']) == (player, 1, expected)
+    assert (seats['sessionId'], seats['streamId'], seats['throughSequence'], seats['finalStreamSequence'], seats['worldSequence']) == (
+        session, individual['streamId'], int(individual['throughSequence']), int(individual['finalStreamSequence']), 5)
+    receipts = venue.request(base + '/debrief-receipts.json')
+    closed, = receipts['sessions']
+    admission, = [p for p in closed['players'] if p['playerId'] == player]
+    assert (admission['roomId'], admission['admissionId']) == (5, witness['finalAdmission'])
+    assert all(p['admissionId'] != witness['originalAdmission'] for p in closed['players'])
+    departures = venue.request(base + f'/sessions/{session}/departed-players')
+    assert departures['players'] == []
+    for room in (1, 5):
+        query = f'?fromFrame=1&throughFrame=5&roomId={room}&playerId={player}'
+        report = venue.request(route + '/world/clip-statistics' + query, role=f'Room{room}')
+        if room == 1:
+            assert report['players'] == []
+        else:
+            score, = report['players']
+            assert (score['playerId'], score['roomId'], score['hitsReceived'], score['damageTaken']) == (player, 5, 1, 20)
+    return documents
 
 
 def check_after_restart(venue, result):
@@ -971,6 +1027,7 @@ def main():
     parser.add_argument('--departed-clip', type=Path, help='New output file for the verified synthetic player clip')
     parser.add_argument('--transfer-clip', type=Path, help='New output file for the verified linked-room transfer clip')
     parser.add_argument('--transfer-html', type=Path, help='New self-contained player exported by the packaged API for that transfer')
+    parser.add_argument('--transfer-reports', type=Path, help='New directory for the original room and player CSVs from the transfer')
     parser.add_argument('--environment-clips', type=Path, help='New directory for the six verified replay exports')
     parser.add_argument('--segmented-replay-exports', type=Path, help='Also export and verify a dense 301-frame player ZIP for two scopes')
     parser.add_argument('--volume-exports', type=Path, help='Verify full coverage beyond player frame and byte limits')
@@ -985,11 +1042,13 @@ def main():
         with venue.start():
             results = [check_mode(venue, mode) for mode in ('Linked', 'Independent')]
             departed_clip = check_departed_clip(venue)
-            transfer_route, transfer_clip = check_room_transfer_replay(venue, departed_clip['missionId'])
+            transfer_route, transfer_clip, transfer_witness = check_room_transfer_replay(venue, departed_clip['missionId'])
+            transfer_reports = check_transfer_scores(venue, transfer_witness)
             handoffs = [check_headset_handoff(venue, mode) for mode in ('Linked', 'Independent')]
         with venue.start():
             clips = {}
             assert venue.request(transfer_route) == transfer_clip
+            assert check_transfer_scores(venue, transfer_witness) == transfer_reports
             if args.transfer_html:
                 with venue.response(transfer_route.removesuffix('.json') + '.html') as response:
                     assert response.headers.get_content_type() == 'text/html'
@@ -1017,6 +1076,7 @@ def main():
                    'scope': 'Synthetic tracked poses and combat using packaged management API, real WebSocket and SSE'}
     summary['verifiedDepartedEventRooms'] = len(departed_clip['eventRooms'])
     summary['roomTransferFrames'] = len(transfer_clip['packets'])
+    summary['roomTransferReports'] = {name: hashlib.sha256(data).hexdigest() for name, data in transfer_reports.items()}
     summary['headsetHandoffs'] = handoffs
     if segmented:
         summary['segmentedReplay'] = segmented
@@ -1039,6 +1099,10 @@ def main():
     if args.transfer_html:
         with args.transfer_html.open('xb') as output:
             output.write(transfer_html)
+    if args.transfer_reports:
+        args.transfer_reports.mkdir()
+        for name, data in transfer_reports.items():
+            (args.transfer_reports / name).write_bytes(data)
     if args.report:
         with args.report.open('x', encoding='utf-8') as output:
             json.dump(summary, output, indent=2)
