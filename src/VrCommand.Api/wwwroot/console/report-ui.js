@@ -1,6 +1,24 @@
 import { matchesFinalCsv } from './report-csv.js';
 
 export const venueScoreFields = ['players', 'ammoUsed', 'shotsHit', 'kills', 'hitsReceived', 'damageTaken'];
+export function playerScoreTotals(players) {
+  const totals = { ammoUsed: 0n, shotsHit: 0n, kills: 0n, hitsReceived: 0n, damageTaken: 0n };
+  for (const player of players) {
+    for (const field of Object.keys(totals)) {
+      if (!Number.isSafeInteger(player[field]) || player[field] < 0) return null;
+      totals[field] += BigInt(player[field]);
+    }
+  }
+  // Match the final report's decimal.Round(..., 2) on the combined shot counts.
+  let hundredths = 0n;
+  if (totals.ammoUsed) {
+    const scaled = totals.shotsHit * 10000n;
+    hundredths = scaled / totals.ammoUsed;
+    const twiceRemainder = (scaled % totals.ammoUsed) * 2n;
+    if (twiceRemainder > totals.ammoUsed || (twiceRemainder === totals.ammoUsed && hundredths % 2n === 1n)) hundredths++;
+  }
+  return { ...totals, accuracyPercent: Number(hundredths) / 100 };
+}
 const invalidArchive = '無法核對戰績 ZIP 的原始內容，可重新下載。';
 
 function attachmentName(response) {

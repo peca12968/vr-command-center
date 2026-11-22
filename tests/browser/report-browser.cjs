@@ -104,6 +104,11 @@ module.exports = async function reportBrowser({ context, tokens, base, api, sess
       const bytes = await fs.readFile(await download.path());
       const response = await fetch(`${base}/api/sessions/${linked.id}/rooms/${roomId}/report.csv`, { headers: { Authorization: 'Bearer ' + tokens[role] } });
       const rows = readCsv(bytes);
+      const [player] = rows;
+      const totalCells = await page.locator('#statistics-totals tr > *').allTextContents();
+      check(totalCells.join('|') === [`房間 ${roomId} 合計`, player.ammoUsed, player.kills, player.damageTaken,
+        player.hitsReceived, `${Number(player.accuracyPercent)}%（${player.shotsHit} / ${player.ammoUsed} 發）`, '—', '—'].join('|'),
+      'Room footer matches the sealed scope CSV for the selected player');
       check(response.ok && bytes.equals(Buffer.from(await response.arrayBuffer())) &&
         download.suggestedFilename() === `vr-command-report-v1-${linked.id}-room-0${roomId}.csv`
         && rows.length === 1 && rows[0].reportRoomId === String(roomId) && rows[0].playerRoomId === String(roomId)
@@ -143,6 +148,7 @@ module.exports = async function reportBrowser({ context, tokens, base, api, sess
     await page.unroute(bundleEndpoint);
     await scope.selectOption('5');
     check(await page.locator('#statistics .empty-cell').innerText() === '此房尚無玩家戰績'
+      && await page.locator('#statistics-totals').isHidden()
       && await page.locator('#statistics-scope-status').innerText() === '房間 5 · 0 名玩家戰績',
       'An empty room has an explicit zero-player view instead of showing the whole linked ledger');
     await select(session.id); await select(linked.id);

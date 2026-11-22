@@ -13,7 +13,7 @@ import { mountVenueHardwareReview } from './venue-hardware-review-ui.js';
 import { mountVenueRoster } from './venue-roster-ui.js';
 import { mountVenueSettingScope } from './venue-setting-scope-ui.js';
 import { mountOperatorNetwork } from './operator-network-ui.js';
-import { mountReport, mountVenueReport, venueScoreFields } from './report-ui.js';
+import { mountReport, mountVenueReport, playerScoreTotals, venueScoreFields } from './report-ui.js';
 import { encodeDepartedPlayersCsv, matchesDebriefCsv } from './report-csv.js';
 import { mountVenueHistory } from './venue-history-ui.js';
 import { mountVenueDebriefSeats } from './venue-debrief-ui.js';
@@ -2049,6 +2049,18 @@ function renderStatistics() {
     player.hitsReceived, player.accuracyPercent + '%', player.health, ...(linked ? [player.roomId] : [])]));
   if (rows.length) $('statistics').replaceChildren(...rows);
   else emptyTable('statistics', linked ? 8 : 7, room === null ? '加入玩家後顯示統計' : '此房尚無玩家戰績');
+  const footer = $('statistics-totals'), totals = players.length ? playerScoreTotals(players) : null;
+  footer.hidden = !totals;
+  footer.replaceChildren();
+  if (totals) {
+    const { ammoUsed, shotsHit, kills, damageTaken, hitsReceived, accuracyPercent } = totals;
+    const total = row([ammoUsed, kills, damageTaken, hitsReceived, `${accuracyPercent}%（${shotsHit} / ${ammoUsed} 發）`, '—']);
+    const label = element('th', room === null ? '全場合計' : `房間 ${room} 合計`);
+    label.scope = 'row';
+    total.prepend(label);
+    if (linked) total.insertCell().textContent = '—';
+    footer.append(total);
+  }
 }
 function renderSession(statistics, events) {
   state.statistics = statistics; report.update();
