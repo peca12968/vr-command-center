@@ -210,6 +210,71 @@ internal static class ArenaSessionChecks
         Reject<InvalidOperationException>(() => unstarted.SetPhase(WorldPhase.Running),
             "Direct simulation still requires a player before its first Begin");
         LinkedRoomPolicies(check, mission);
+        PreparingHeadsetChange(check, mission, SessionMode.Linked, [1, 2, 3, 4, 5]);
+        PreparingHeadsetChange(check, mission, SessionMode.Independent, [5]);
+    }
+
+    private static void PreparingHeadsetChange(Action<bool, string> check, Mission mission, SessionMode mode, int[] rooms)
+    {
+        var manager = new SessionManager(new MemorySessionEventStore());
+        var session = manager.Create(mode, rooms, mission);
+        foreach (var room in rooms)
+            for (var seat = 0; seat < 5; seat++)
+                manager.Join(session.Id, Guid.NewGuid(), $"Player {room}-{seat}", room, HeadsetKind.Quest3);
+        ManagementSnapshot Snapshot() => JsonSerializer.Deserialize<ManagementSnapshot>(
+            JsonSerializer.Serialize(manager.Get(session.Id), JsonFormat.Options),
+            new JsonSerializerOptions(JsonFormat.Options) { IncludeFields = true })!;
+        var arena = new ArenaSession();
+        arena.Apply(Snapshot());
+        var roster = manager.Get(session.Id).Players;
+        var forward = new Vec3(1, 0, 0);
+        ulong Client(int room, int seat) => (ulong)(room * 10 + seat);
+        foreach (var p in roster)
+        {
+            var connection = Client(p.RoomId, p.Seat);
+            if (!arena.Connect(connection, p.Id, p.RoomId, p.Seat, p.AdmissionId))
+                throw new Exception("Expected a preparing client binding.");
+            for (var step = 0; step <= 3; step++)
+            {
+                var head = ArenaSession.Spawn(p.RoomId, p.Seat) + new Vec3(0, 0, step * .25f);
+                if (!arena.Pose(connection, head, head + forward * .1f, forward, step * .1, tracked: true))
+                    throw new Exception("Expected a tracked preparing pose.");
+            }
+        }
+        var before = arena.World.Snapshot();
+        var target = roster.Single(p => p.RoomId == 5 && p.Seat == 1);
+        var oldClient = Client(target.RoomId, target.Seat);
+        var spawn = ArenaSession.Spawn(target.RoomId, target.Seat);
+        var receipt = manager.ChangeHeadset(session.Id, target.Id, target.AdmissionId, HeadsetKind.ViveXr,
+            new OperatorIdentity("master", OperatorRole.Master), Guid.NewGuid());
+        arena.Apply(Snapshot());
+        check(before.Players.Where(p => p.Id != target.Id).All(p =>
+        {
+            var retained = arena.World.PlayerSnapshot(p.Id);
+            return retained.Connected && retained.Head.Equals(p.Head) && retained.Muzzle.Equals(p.Muzzle)
+                && retained.Forward.Equals(p.Forward);
+        }), $"{mode} headset change preserves every other tracked pose at its actual position");
+        check(before.Enemies.Select(e => e.Id).SequenceEqual(arena.World.Snapshot().Enemies.Select(e => e.Id)),
+            $"{mode} headset change retains existing scene actors");
+        var replaced = arena.World.PlayerSnapshot(target.Id);
+        check(!replaced.Connected && replaced.Head.Equals(spawn) && replaced.Muzzle.Equals(spawn)
+            && !arena.Pose(oldClient, spawn, spawn, forward, .32, tracked: true)
+            && !arena.Connect(101, target.Id, target.RoomId, target.Seat, target.AdmissionId)
+            && arena.Connect(101, target.Id, target.RoomId, target.Seat, receipt.Player.AdmissionId)
+            && !arena.World.PlayerSnapshot(target.Id).Connected,
+            $"{mode} replacement resets only its own seat and requires its own admission and pose");
+        check(arena.Pose(101, spawn, spawn, forward, .35, tracked: true), $"{mode} replacement can track from its seat");
+        arena.Disconnect(oldClient);
+        var peer = roster.First(p => p.Id != target.Id);
+        var next = arena.World.PlayerSnapshot(peer.Id).Head + new Vec3(0, 0, .05f);
+        arena.Apply(Snapshot());
+        arena.Tick(.65);
+        check(arena.World.Snapshot().Players.All(p => p.Connected)
+            && arena.Pose(Client(peer.RoomId, peer.Seat), next, next, forward, .65, tracked: true),
+            $"{mode} an old disconnect and repeat refresh preserve the replacement and peer tracking");
+        arena.Tick(.81);
+        check(arena.World.Snapshot().Players.Where(p => p.Connected).Select(p => p.Id).ToHashSet()
+            .SetEquals([target.Id, peer.Id]), $"{mode} peers still expire on their own last accepted pose");
     }
 
     private static void LinkedRoomPolicies(Action<bool, string> check, Mission original)

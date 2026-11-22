@@ -6,6 +6,8 @@ VR 場次仍在準備時，主控或該房的控制員可在玩家名冊按「�
 
 管理介接使用 `POST /api/sessions/{sessionId}/players/{playerId}/headset`，傳入 `{"headset":"Quest3"}` 或 `{"headset":"ViveXr"}`。在 `If-Match-Admission` 填入目前名冊的入場 ID，`Idempotency-Key` 使用本次操作的 UUID。成功回條含原入場 ID 及換機後的玩家資料。若要確認重送，沿用原憑證、原兩個標頭與原請求內容；回條描述該次換機，最新狀態以目前名冊為準。
 
+若開場條件要求全員追蹤，請等換機玩家以新連線檔入場並送出姿態。主控收到舊名冊的畫格時，該席仍等待入場同步。收到新名冊後，該席會在第一筆有效姿態抵達時恢復就緒。
+
 ## 遊戲版本相容性
 
 遊戲 0.50.12 使用 NGO 協定 31。Windows 遊戲伺服器、Windows 玩家與 Quest APK 請使用同版。升級時先結束現有場次，再一併更新遊戲伺服器及玩家端。API 0.31.0 供應玩家票券及世界回放，戰績回條搭配管理包 0.31.109 以上。MR 伺服器須搭配支援 `SetRoomAlignment` 的管理服務。 [玩家戰績回條](SESSION_CLOSURE.md#玩家戰績回條) · [鎖定房間校正檔](QUEST3.md#啟動-mr-伺服器前鎖定校正檔)

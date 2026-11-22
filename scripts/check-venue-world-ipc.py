@@ -547,6 +547,81 @@ def check_mode(venue, mode):
                 'deviceChange': device_change, 'roomWeather': live_weather, 'hardwareEnvironment': hardware, 'playerReports': player_reports}
 
 
+def check_headset_handoff(venue, mode):
+    mission = venue.request('/api/missions', method='POST', status=201, body={
+        'name': 'Headset handoff', 'briefing': '', 'durationSeconds': 180, 'props': [],
+        'environment': {'mode': 'VR', 'weather': 'Clear', 'timeOfDay': 'Day', 'lightning': False},
+        'enemies': {'count': 5 if mode == 'Linked' else 1, 'behavior': 'Hold', 'autoAttack': False}})
+    rooms_per_session = [list(ROOMS)] if mode == 'Linked' else [[room] for room in ROOMS]
+    sessions = [venue.request('/api/sessions', method='POST', status=201, body={
+        'missionId': mission['id'], 'mode': mode, 'roomIds': rooms}) for rooms in rooms_per_session]
+    seats = [{'sessionId': session['id'], 'playerId': str(uuid4()), 'requestId': str(uuid4()), 'roomId': room,
+              'seat': seat, 'name': f'Player {room}-{seat + 1}', 'headset': 'Quest3' if seat % 2 else 'ViveXr'}
+             for session in sessions for room in session['roomIds'] for seat in range(5)]
+    venue.request('/api/venue/roster-admissions', method='POST', body={'seats': seats})
+    with ExitStack() as stack:
+        sources = [Publisher(venue, item, stack) for item in sessions]
+        publish_destinations(venue, sources, mode)
+        fifth = next(source for source in sources if 5 in source.session['roomIds'])
+        original = next(row for row in fifth.state['players'] if row['roomId'] == 5 and row['seat'] == 1)
+        stages = []
+
+        def observe(label, admission, state, tracked):
+            report = venue.request(fifth.route + '/readiness')
+            player, = [row for row in report['players'] if row['playerId'] == original['id']]
+            assert report['sourceState'] == 'Fresh' and report['worldSequence'] == fifth.sequence
+            assert report['observedSequence'] == fifth.state['sequence']
+            assert (player['admissionId'], player['roomId'], player['seat']) == (admission, 5, 1)
+            assert (player['state'], player['rigKind'], player['canParticipate']) == (
+                state, 'Tracked' if state == 'Participating' else 'None', state == 'Participating')
+            rooms = venue.request('/api/rooms/readiness')['rooms']
+            assert len(rooms) == 5 and all(room['registered'] == 5 and room['sourceState'] == 'Fresh' for room in rooms)
+            assert sum(room['trackedReady'] for room in rooms) == tracked
+            stages.append({'stage': label, 'worldFrame': fifth.sequence, 'observedSequence': report['observedSequence'],
+                           'rosterSequence': report['sessionSequence'], 'seatState': state, 'trackedSeats': tracked})
+
+        def publish_all(drop=False):
+            for source in sources:
+                source.publish(drop_pose=drop)
+
+        publish_all()
+        observe('original', original['admissionId'], 'Participating', 25)
+        replacement = replace_headset_before_start(venue, fifth.route, original, 'ViveXr')
+        # A delayed packet is fresh on the server clock but still identifies the old roster revision.
+        publish_all()
+        observe('old-revision', replacement['admissionId'], 'AwaitingAdmission', 24)
+        refused = venue.phase('Begin', 'begin', status=409, requireFullTracking=True)
+        assert refused['code'] == 'venue-begin-not-ready' and 5 in refused['roomIds']
+        assert all(venue.request(source.route)['state'] == 'Preparing' for source in sources)
+        fifth.state = venue.request(fifth.route)
+        publish_all(drop=True)
+        observe('new-revision-no-pose', replacement['admissionId'], 'PoseUnavailable', 24)
+        refused = venue.phase('Begin', 'begin', status=409, requireFullTracking=True)
+        assert refused['code'] == 'venue-begin-not-ready' and refused['roomIds'] == [5]
+        assert all(venue.request(source.route)['state'] == 'Preparing' for source in sources)
+        publish_all()
+        observe('replacement-tracked', replacement['admissionId'], 'Participating', 25)
+        begun = venue.phase('Begin', 'begin', requireFullTracking=True)
+        assert {row['sessionId'] for row in begun['sessions']} == {source.session['id'] for source in sources}
+        for source in sources:
+            source.state = venue.request(source.route)
+            assert source.state['state'] == 'Running'
+            source.publish()
+        ended = venue.phase('End', 'end')
+        for source in sources:
+            source.state = venue.request(source.route)
+            source.publish()
+            source.seal()
+        closure = venue.request('/api/venue/closure/' + ended['requestId'])
+        for row in closure['batch']['sessions']:
+            anchor = row['trackingBegin']
+            assert anchor['requestId'] == begun['requestId'] and anchor['frame']['worldSequence'] == stages[-1]['worldFrame']
+        assert venue.request('/api/sessions') == []
+        return {'mode': mode, 'originalAdmissionId': original['admissionId'], 'replacementAdmissionId': replacement['admissionId'],
+                'sessionId': fifth.session['id'], 'playerId': original['id'], 'stages': stages,
+                'closureRequestId': ended['requestId'], 'beginRequestId': begun['requestId']}
+
+
 def check_departed_clip(venue):
     mission = venue.request('/api/missions', method='POST', status=201, body={'name': 'Delayed event review',
         'briefing': '', 'durationSeconds': 180, 'props': [], 'environment': {'mode': 'VR', 'weather': 'Clear',
@@ -852,8 +927,14 @@ def main():
         with venue.start():
             results = [check_mode(venue, mode) for mode in ('Linked', 'Independent')]
             departed_clip = check_departed_clip(venue)
+            handoffs = [check_headset_handoff(venue, mode) for mode in ('Linked', 'Independent')]
         with venue.start():
             clips = {}
+            for handoff in handoffs:
+                closure = venue.request('/api/venue/closure/' + handoff['closureRequestId'])
+                archived, = [row for row in closure['batch']['sessions'] if row['sessionId'] == handoff['sessionId']]
+                assert archived['trackingBegin']['requestId'] == handoff['beginRequestId']
+                assert archived['trackingBegin']['frame']['worldSequence'] == handoff['stages'][-1]['worldFrame']
             for result in results:
                 clips.update(check_after_restart(venue, result))
             assert set(clips) == {'linked', *(f'room-{room}' for room in ROOMS)}
@@ -869,6 +950,7 @@ def main():
                    'transport': 'Windows AF_UNIX', 'restarted': True, 'tcpListeners': 0, 'udpEndpoints': 0, 'activeSessions': 0,
                    'scope': 'Synthetic tracked poses and combat using packaged management API, real WebSocket and SSE'}
     summary['verifiedDepartedEventRooms'] = len(departed_clip['eventRooms'])
+    summary['headsetHandoffs'] = handoffs
     if segmented:
         summary['segmentedReplay'] = segmented
     if volumes:

@@ -144,15 +144,15 @@ namespace VrCommand.Simulation
                         prop.assetId == "barrel" ? PropKind.Barrel : PropKind.Sandbag,
                         ArenaWorld.RoomOrigin(room) + prop.position.Vector, prop.yawDegrees));
                 }
-            var changedRoster = roster.Count != nextRoster.Count || roster.Any(pair => !nextRoster.TryGetValue(pair.Key, out var value)
-                || pair.Value.roomId != value.roomId || pair.Value.seat != value.seat || pair.Value.admissionId != value.admissionId);
+            var changedSeats = roster.Count != nextRoster.Count || roster.Any(pair => !nextRoster.TryGetValue(pair.Key, out var value)
+                || pair.Value.roomId != value.roomId || pair.Value.seat != value.seat);
             if (World != null && (!SameProps(props, nextProps.ToArray()) || (phase == WorldPhase.Preparing && World.Phase != WorldPhase.Preparing)))
                 throw new InvalidOperationException("Mission geometry cannot change after server initialization.");
             if (World != null && World.Phase != WorldPhase.Preparing && nextRoster.Any(pair => !roster.ContainsKey(pair.Key)
                 || roster[pair.Key].roomId != pair.Value.roomId || roster[pair.Key].seat != pair.Value.seat || roster[pair.Key].admissionId != pair.Value.admissionId))
                 throw new InvalidOperationException("New roster bodies require Preparing.");
 
-            var rebuilt = World == null || (World.Phase == WorldPhase.Preparing && changedRoster);
+            var rebuilt = World == null || (World.Phase == WorldPhase.Preparing && changedSeats);
             if (rebuilt)
             {
                 // Build and validate a replacement before publishing any state; Preparing has no combat to preserve.
@@ -185,6 +185,10 @@ namespace VrCommand.Simulation
                 if (rebuilt) connections.Remove(connection); // The replacement world already omits this body.
                 else Disconnect(connection);
             }
+            if (!rebuilt && World.Phase == WorldPhase.Preparing)
+                foreach (var pair in nextRoster)
+                    if (roster[pair.Key].admissionId != pair.Value.admissionId)
+                        World.ResetPreparingPose(pair.Key, Spawn(pair.Value.roomId, pair.Value.seat));
             roster = nextRoster; sessionId = id; missionId = mission; sequence = snapshot.sequence; IsMixedReality = mixedReality;
             clockAutoEnd = autoEnd; missionDuration = duration;
             if (World.Phase == WorldPhase.Ended)

@@ -82,6 +82,16 @@ namespace VrCommand.Simulation
             entities.Add(id); players.Add(new Player { Id = id, Room = room, Head = head, Muzzle = head, Forward = new Vec3(0, 0, 1) });
         }
         public void RemovePlayer(Guid id) { Active(); players.Remove(FindPlayer(id)); }
+        internal void ResetPreparingPose(Guid id, Vec3 spawn)
+        {
+            if (Phase != WorldPhase.Preparing) throw new InvalidOperationException("Headset changes require Preparing.");
+            var player = FindPlayer(id);
+            var forward = new Vec3(0, 0, 1);
+            ValidatePose(player.Room, spawn, spawn, forward);
+            player.Head = player.Muzzle = spawn;
+            player.Forward = forward;
+            player.Connected = false;
+        }
         public void SetPlayerConnected(Guid id, bool connected) { Active(); FindPlayer(id).Connected = connected; }
         public void AddEnemy(Guid id, int room, Vec3 feet, Vec3 patrol)
         {
