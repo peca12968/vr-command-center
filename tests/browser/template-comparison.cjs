@@ -73,5 +73,35 @@ module.exports = async ({ context, api, tokens, base }) => {
     assert.ok(await panel.isHidden());
     assert.ok(await target.locator('#save-revision').isDisabled());
     assert.equal((await api('/missions/' + saved.id + '/history')).headId, saved.id);
+    await target.locator('#edit-mission').selectOption(saved.id);
+    target.once('dialog', dialog => dialog.accept());
+    await target.locator('#load-mission').click();
+    await target.locator('#draft-status').filter({ hasText: '第 1 版' }).waitFor();
+    await target.locator('#draft-duration').fill('360');
+    const imported = JSON.parse(file.buffer);
+    imported.definition.name = '另一份任務';
+    imported.definition.environment = { mode: 'MR', weather: 'Storm', timeOfDay: 'Night', lightning: true };
+    await checkFile({ ...file, buffer: Buffer.from(JSON.stringify(imported)) });
+    await target.locator('#use-template-environment').click();
+    assert.equal(await target.locator('#draft-mode').inputValue(), 'MR');
+    assert.equal(await target.locator('#draft-weather').inputValue(), 'Storm');
+    assert.equal(await target.locator('#prop-x').inputValue(), '1');
+    await summary.click();
+    await target.locator('#use-template-layout').click();
+    assert.equal(await target.locator('#prop-x').inputValue(), '1.375');
+    await target.locator('#undo-prop').click();
+    assert.equal(await target.locator('#prop-x').inputValue(), '1');
+    assert.equal(await target.locator('#draft-time').inputValue(), 'Night');
+    await target.locator('#redo-prop').click();
+    const unchanged = await api('/missions/' + saved.id + '/history');
+    assert.equal(unchanged.headId, saved.id);
+    await target.locator('#save-revision').click();
+    await target.locator('#draft-status').filter({ hasText: '第 2 版' }).waitFor();
+    const head = await api('/missions/' + saved.id + '/history');
+    const revision = await api('/missions/' + head.headId + '/version');
+    assert.equal(revision.seriesId, unchanged.seriesId);
+    assert.deepEqual(revision.mission.definition, {
+      ...saved.definition, durationSeconds: 360, environment: imported.definition.environment, props: imported.definition.props
+    });
   } finally { await Promise.all([source.close(), target.close()]); }
 };
