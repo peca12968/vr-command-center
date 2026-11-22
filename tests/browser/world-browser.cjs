@@ -499,7 +499,8 @@ module.exports = async function worldBrowser({ page, context, api, tokens, direc
       }), { times: 1 });
       await quickPage.locator('#world-live').click();
       await quickPage.locator('#world-message').filter({ hasText: '尚未讀到即時觀戰的封存尾端' }).waitFor();
-      check(await quick.isDisabled(), 'A previously verified seal cannot enable recent replay after an invalid reconnect');
+      check(await quick.isDisabled() && await quickPage.locator('#world-freeze').isDisabled(),
+        'An invalid reconnect leaves both recent replay and frame freeze disabled');
       await quickPage.locator('#world-live').click();
       await ready();
       const first = await api(archiveRoute + '/frames/1');
@@ -528,6 +529,12 @@ module.exports = async function worldBrowser({ page, context, api, tokens, direc
       await ready();
       check(Number(await quickCanvas.getAttribute('data-sequence')) === finalFrame && !await quickPage.locator('#world-review').isVisible(),
         'Return to observation uses the original stream after manually stepping back');
+      await quickPage.locator('#world-freeze').click();
+      await quickPage.locator('#world-message').filter({ hasText: `已停在第 ${finalFrame} 格` }).waitFor();
+      check(await quick.innerText() === '返回即時觀戰' && await quickPage.locator('#world-frame-next').isDisabled(),
+        'Freezing a verified sealed recording holds its exact final frame and offers a return to live observation');
+      await quick.click();
+      await ready();
       await quick.click();
       await quickPage.locator('#tab-operations').click();
       await quickPage.locator('#tab-world').click();
@@ -546,8 +553,20 @@ module.exports = async function worldBrowser({ page, context, api, tokens, direc
     await page.locator('#world-timeline').evaluate(input => { input.value = '0'; input.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForFunction(() => document.querySelector('#world-canvas').dataset.sequence === '1');
     await page.locator('#world-pause').click();
-    const paused = await canvas.getAttribute('data-sequence'); await page.waitForTimeout(150);
-    check(await canvas.getAttribute('data-sequence') === paused, 'Replay seek reads indexed early state and pause holds the current frame');
+    const paused = await canvas.getAttribute('data-sequence');
+    const replayRequests = [];
+    const countReplay = request => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith('/world/watch') && url.searchParams.get('mode') === 'replay') replayRequests.push(url);
+    };
+    page.on('request', countReplay);
+    try {
+      await page.locator('#world-speed').selectOption('2');
+      await page.locator('#world-speed').selectOption('0.25');
+      await page.waitForTimeout(150);
+      check(await canvas.getAttribute('data-sequence') === paused && replayRequests.length === 0,
+        'Changing playback speed while paused holds the indexed frame without opening a new replay stream');
+    } finally { page.off('request', countReplay); }
     await page.locator('#world-timeline').evaluate(input => { input.value = input.max; input.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForFunction(() => document.querySelector('#world-status').textContent.includes('已結束'));
     const back = page.locator('#world-frame-back'), next = page.locator('#world-frame-next');

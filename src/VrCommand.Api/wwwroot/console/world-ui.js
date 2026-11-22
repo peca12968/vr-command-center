@@ -615,6 +615,8 @@ export function mountWorld(getKey, unauthorized, describeEnemies, canWriteClips,
     const liveFrame = active && mode === 'live' && connected && received && Boolean(frame);
     const sealedFrame = mode === 'live' && liveBoundary?.sealedEpoch === epoch
       && liveBoundary.sourceKey === geometry && liveBoundary.sequence === frame?.packet.sequence;
+    $('world-freeze').hidden = mode !== 'live';
+    $('world-freeze').disabled = !(liveFrame || (active && sealedFrame));
     recent.hidden = mode !== 'live' && !canReturn;
     recent.disabled = !active || (!canReturn && (!(liveFrame || sealedFrame) || frame.packet.sequence <= 1));
     const recentLabel = canReturn ? '返回即時觀戰' : '回看最近 10 秒';
@@ -1375,6 +1377,10 @@ export function mountWorld(getKey, unauthorized, describeEnemies, canWriteClips,
   $('world-recording').addEventListener('change', resetRecording);
   $('world-live').addEventListener('click', openLive);
   $('world-recent').addEventListener('click', toggleRecent);
+  $('world-freeze').addEventListener('click', () => {
+    if ($('world-freeze').disabled || mode !== 'live' || !frame) return;
+    pauseLiveReview(`已停在第 ${frame.packet.sequence} 格。可逐格檢視或返回即時觀戰。`);
+  });
   liveEventButton.addEventListener('click', locateLiveEvent);
   livePolicyButton.addEventListener('click', locateLivePolicy);
   $('world-replay').addEventListener('click', () => {
@@ -1418,7 +1424,9 @@ export function mountWorld(getKey, unauthorized, describeEnemies, canWriteClips,
     reviewControls();
   });
   $('world-timeline').addEventListener('change', () => replayAt(Number($('world-timeline').value)));
-  $('world-speed').addEventListener('change', () => { if (mode === 'replay' && clipPlayback !== 'paused' && clipPlayback !== 'finished') replayFromCurrent(); });
+  $('world-speed').addEventListener('change', () => {
+    if (mode === 'replay' && (connected || connecting) && clipPlayback !== 'paused' && clipPlayback !== 'finished') replayFromCurrent();
+  });
   $('world-actor').addEventListener('change', () => selectActor($('world-actor').value));
   $('world-room').addEventListener('change', () => selectRoom($('world-room').value));
   $('world-camera').addEventListener('change', () => setCamera($('world-camera').value));
