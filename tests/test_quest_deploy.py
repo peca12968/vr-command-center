@@ -882,6 +882,37 @@ class QuestDeployTests(unittest.TestCase):
             self.assertEqual(Path(checked.read_text(encoding='utf-8')), expected)
             checked.unlink()
 
+    @unittest.skipUnless(os.name == 'nt', 'Windows native ADB startup')
+    def test_policy_change_after_inventory_stops_next_adb_process(self):
+        executable = self.root / 'adb.exe'
+        source = self.root / 'Inventory.cs'
+        source.write_text('''
+using System;
+using System.IO;
+class Inventory {
+    static int Main(string[] args) {
+        string command = string.Join(" ", args);
+        File.AppendAllText(Environment.GetEnvironmentVariable("QUEST_TEST_COMMANDS"),
+            command + "|" + Environment.GetEnvironmentVariable("VR_COMMAND_UNATTENDED") + Environment.NewLine);
+        if (command != "devices -l") return 1;
+        Console.WriteLine("List of devices attached");
+        Console.WriteLine("fixture device model:Quest_3 transport_id:7");
+        return 0;
+    }
+}
+''', encoding='utf-8')
+        compiler = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+        subprocess.run([str(compiler), '/nologo', '/out:' + str(executable), str(source)],
+                       check=True, capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+        (self.scripts / 'check-windows-firewall-notifications.ps1').write_text(
+            'param($Executable,[switch]$Unattended)\n'
+            'if (!$Unattended -or $Executable -cne $env:QUEST_TEST_EXE) { throw "Unexpected preflight" }\n'
+            'if (Test-Path -LiteralPath $env:QUEST_TEST_COMMANDS) { exit 2 }\nexit 0\n', encoding='utf-8')
+        result = self.run_smoke(adb_options=['-AdbPath', str(executable)], environment={
+            'QUEST_TEST_COMMANDS': str(self.commands), 'QUEST_TEST_EXE': str(executable), 'VR_COMMAND_UNATTENDED': '0'})
+        self.assert_rejected(result, 'ADB startup skipped')
+        self.assertEqual(self.commands.read_text().splitlines(), ['devices -l|1'])
+
     def test_moved_field_kit_checks_and_launches_its_game_apk_from_another_directory(self):
         quest = self.root / 'Quest'
         diagnostics = quest / 'Diagnostics'

@@ -52,6 +52,13 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 . (Join-Path $PSScriptRoot 'quest-adb-process.ps1')
 
+function Confirm-QuestAdbFirewall([string]$Executable) {
+    if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
+        & (Join-Path $PSScriptRoot 'check-windows-firewall-notifications.ps1') -Executable $Executable -Unattended
+        if ($LASTEXITCODE -ne 0) { throw 'ADB startup skipped after the Windows Firewall check.' }
+    }
+}
+
 function Confirm-QuestAdbStartup([string]$MissingMessage) {
     if (-not $AdbPath) {
         $name = if ($env:OS -eq 'Windows_NT') { 'adb.exe' } else { 'adb' }
@@ -63,9 +70,8 @@ function Confirm-QuestAdbStartup([string]$MissingMessage) {
         }
     }
     if (-not (Test-Path -LiteralPath $AdbPath -PathType Leaf)) { throw $MissingMessage }
-    if ($env:OS -eq 'Windows_NT' -and [IO.Path]::GetExtension($AdbPath) -eq '.exe') {
-        & (Join-Path $PSScriptRoot 'check-windows-firewall-notifications.ps1') -Executable $AdbPath -Unattended
-        if ($LASTEXITCODE -ne 0) { throw 'ADB startup skipped after the Windows Firewall check.' }
+    if ([IO.Path]::GetExtension($AdbPath) -eq '.exe') {
+        Confirm-QuestAdbFirewall (Resolve-Path -LiteralPath $AdbPath).ProviderPath
     }
 }
 
@@ -85,8 +91,14 @@ function Invoke-QuestAdb([string[]]$ArgumentList, [int]$MaximumMilliseconds = 0)
         'activity launch' { 30000 }
         default { 10000 }
     }
-    if ($MaximumMilliseconds -gt 0) { $timeout = [Math]::Min($timeout, $MaximumMilliseconds) }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     $executable = (Resolve-Path -LiteralPath $AdbPath).ProviderPath
+    Confirm-QuestAdbFirewall $executable
+    if ($MaximumMilliseconds -gt 0) {
+        $remaining = $MaximumMilliseconds - $clock.ElapsedMilliseconds
+        if ($remaining -le 0) { throw [TimeoutException]::new("ADB $operation timed out before startup.") }
+        $timeout = [Math]::Min([long]$timeout, $remaining)
+    }
     $result = Invoke-QuestAdbProcess $executable $ArgumentList $timeout $operation
     $global:LASTEXITCODE = $result.ExitCode
     return $result.Lines

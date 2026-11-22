@@ -42,6 +42,7 @@ function Invoke-QuestAdbProcess([string]$Executable, [string[]]$Arguments, [int]
     $start.FileName = $Executable
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
+    $start.EnvironmentVariables['VR_COMMAND_UNATTENDED'] = '1'
     $start.RedirectStandardInput = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true

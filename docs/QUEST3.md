@@ -97,6 +97,8 @@ pwsh -NoProfile -File .\scripts\deploy-quest.ps1 -SmokeTest -Serial '<ADB 序號
 
 ### 核對首次啟動的 OpenXR 子系統
 
+Windows 每次啟動原生 ADB 用戶端前會查核該執行檔。即使剛才已列出裝置，後續安裝、啟動及讀取日誌的指令也各自查核。OpenXR 觀察有總期限，查核耗時會從剩餘時間扣除。
+
 Quest APK 0.50.9／74 起，首次啟動命令可加 `-RequireOpenXR`。腳本隨 Android Launcher Intent 傳入當次識別碼，從原程序的 Unity 日誌讀取相同識別碼的回報。同一次啟動必須載入 OpenXR，且顯示與輸入子系統都在執行，才會回傳 `status: "openxr-ready"`。舊日誌、其他程序的日誌，或互相衝突的回報都無法通過。 [Android Activity 啟動](https://developer.android.com/tools/adb#am) · [Unity XR 顯示子系統](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/XR.XRDisplaySubsystem.html)
 
 檢查使用沒有玩家連線設定的 Quest。取得遊戲 PID 後，部署工具用同一個 20 秒期限輪詢日誌並重查 PID。期間若遊戲退出、重啟或 ADB 逾時會中止。已安裝相同版本可同時加 `-ResumeSmokeTest`，用新的識別碼重新檢查。頭手追蹤、入場、MR 對位及操作仍在單房實機驗收中確認。
