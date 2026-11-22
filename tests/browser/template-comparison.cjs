@@ -103,5 +103,20 @@ module.exports = async ({ context, api, tokens, base }) => {
     assert.deepEqual(revision.mission.definition, {
       ...saved.definition, durationSeconds: 360, environment: imported.definition.environment, props: imported.definition.props
     });
+    await target.locator('#load-mission').click();
+    await target.locator('#draft-status').filter({ hasText: '已載入草稿' }).waitFor();
+    assert.equal(await target.locator('#draft-duration').inputValue(), '360');
+    assert.equal(await target.locator('#draft-briefing').inputValue(), saved.definition.briefing);
+    assert.ok(await target.locator('#draft-lightning').isChecked());
+    assert.equal(await target.locator('#prop-x').inputValue(), '1.375');
+    imported.definition.props = [];
+    await checkFile({ ...file, buffer: Buffer.from(JSON.stringify(imported)) });
+    await target.locator('#use-template-environment').click();
+    assert.ok((await target.locator('#draft-status').innerText()).includes('已載入草稿'));
+    await target.locator('#use-template-layout').click();
+    assert.ok(await target.locator('#prop-inspector').isHidden());
+    await target.locator('#undo-prop').click();
+    assert.equal(await target.locator('#prop-x').inputValue(), '1.375');
+    assert.equal((await api('/missions/' + saved.id + '/history')).headId, head.headId);
   } finally { await Promise.all([source.close(), target.close()]); }
 };

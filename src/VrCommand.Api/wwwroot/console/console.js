@@ -2793,6 +2793,7 @@ function useTemplateEnvironment() {
   if (['mode', 'weather', 'timeOfDay', 'lightning'].every(key => next[key] === current[key])) {
     notify('目前草稿已使用相同環境。'); return;
   }
+  if (current.mode !== next.mode) { clearPropCopies(); propMove.clearPreview(); }
   setEnvironment('draft', next);
   dirtyDraft();
   notify('已將範本的模式、天氣、日夜與閃電套用到目前草稿。');
