@@ -16,7 +16,7 @@ export class EnvironmentAudio {
         if (!response.ok) throw new Error('Weather audio is unavailable'); return this.context.decodeAudioData(await response.arrayBuffer());
       }));
       if (current !== this.epoch) return;
-      this.status('on'); this.apply(this.level, false);
+      this.status('on'); this.apply(this.level, false, false);
     } catch { if (current === this.epoch) { this.enabled = false; this.stop(); this.status('error'); } }
   }
   stop() {
@@ -24,7 +24,7 @@ export class EnvironmentAudio {
     for (const name of ['rain', 'thunder']) if (this[name]) { try { this[name].stop(); } catch { } this[name].disconnect(); this[name] = null; }
     this.rainGain?.disconnect(); this.rainGain = null;
   }
-  apply(level, cue) {
+  apply(level, cue, lightning) {
     this.level = level;
     if (!this.enabled || this.state !== 'on') return;
     if (level > 0 && !this.rain) { this.rain = this.context.createBufferSource(); this.rain.buffer = this.buffers[0]; this.rain.loop = true; this.rainGain = this.context.createGain(); this.rain.connect(this.rainGain); this.rainGain.connect(this.gain); this.rain.start(); }
@@ -32,8 +32,10 @@ export class EnvironmentAudio {
       this.rainGain.gain.value = level * .35;
       if (level === 0) { this.rain.stop(); this.rain.disconnect(); this.rainGain.disconnect(); this.rain = null; this.rainGain = null; }
     }
-    if (cue) {
-      if (this.thunder) { try { this.thunder.stop(); } catch { } this.thunder.disconnect(); }
+    if (this.thunder && (!lightning || cue)) {
+      this.thunder.stop(); this.thunder.disconnect(); this.thunder = null;
+    }
+    if (lightning && cue) {
       this.thunder = this.context.createBufferSource(); this.thunder.buffer = this.buffers[1]; this.thunder.connect(this.gain); this.thunder.start();
       this.canvas.dataset.thunderCount = String(Number(this.canvas.dataset.thunderCount || 0) + 1);
     }

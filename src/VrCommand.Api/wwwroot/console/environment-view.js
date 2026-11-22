@@ -30,8 +30,7 @@ export class EnvironmentView {
     }
     this.geometry.attributes.position.needsUpdate = true; this.geometry.setDrawRange(0, cursor / 3); this.rain.visible = cursor > 0;
     this.rain.material.color.setRGB(frame.night ? .35 : .6, frame.night ? .48 : .72, frame.night ? .65 : .8);
-    this.audio.apply(style.running ? style.rain : 0, cue);
-    if (!style.running && this.audio.thunder) { this.audio.pause(); }
+    this.audio.apply(style.running ? style.rain : 0, cue, style.running && environment.lightning);
     this.canvas.dataset.rainCount = String(cursor / 6); this.canvas.dataset.weatherTick = String(frame.tick);
     this.canvas.dataset.weatherFlash = String(style.flash); this.canvas.dataset.weatherSun = String(style.sun); this.canvas.dataset.weatherFog = String(style.fog);
     this.canvas.dataset.weatherAudioPeak = String(this.audio.peak()); return true;

@@ -74,7 +74,7 @@ namespace VrCommand.Unity
             rain.volume = style.Rain * .35f; thunder.volume = .5f;
             if (style.Running && style.Rain > 0 && rainClip != null) { if (!rain.isPlaying) rain.Play(); }
             else rain.Stop();
-            if (!style.Running) thunder.Stop();
+            if (!style.Running || !lightning) { if (thunder.isPlaying) thunder.Stop(); }
             else if (sound && thunderClip != null) { thunder.Stop(); thunder.Play(); }
         }
         public void Clear()
