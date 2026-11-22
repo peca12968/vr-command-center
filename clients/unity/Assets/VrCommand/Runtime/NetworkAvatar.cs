@@ -76,7 +76,10 @@ namespace VrCommand.Unity
         public NetworkVariable<FixedString64Bytes> PlayerId = new NetworkVariable<FixedString64Bytes>();
         public NetworkVariable<bool> PoseAccepted = new NetworkVariable<bool>(false);
         private InputAction leftPosition, rightPosition, leftRotation, rightRotation, trigger, reload;
+        private InputActionMap briefingActions;
         private InputAction briefNext, briefClose, briefLicense;
+        private UnityEngine.InputSystem.InputDevice briefingController;
+        private readonly TrackedBriefingInput trackedBriefing = new TrackedBriefingInput();
         private readonly MissionBriefingPanel briefingPanel = new MissionBriefingPanel();
         private bool desktopBriefNext, desktopBriefClose, desktopBriefLicense;
         public bool BriefingOpen => briefingPanel.Open;
@@ -202,9 +205,15 @@ namespace VrCommand.Unity
                 rightRotation = Action("Right Aim Rotation", "<XRController>{RightHand}/pointerRotation");
                 trigger = Action("Fire", TrackedFireBinding);
                 reload = Action("Reload", TrackedReloadBinding, desktopOpenXR ? ViveReloadBinding : null);
-                briefNext = Action("Briefing Next", "<XRController>{LeftHand}/primaryButton", desktopOpenXR ? "<ViveController>{LeftHand}/trackpadClicked" : null);
-                briefClose = Action("Briefing Close", "<XRController>{LeftHand}/secondaryButton", desktopOpenXR ? "<ViveController>{LeftHand}/menu" : null);
-                briefLicense = Action("Briefing Font License", "<XRController>{LeftHand}/gripPressed");
+                briefingActions = new InputActionMap("Mission briefing");
+                briefNext = briefingActions.AddAction("Next", InputActionType.Value, "<XRController>{LeftHand}/primaryButton");
+                briefClose = briefingActions.AddAction("Close", InputActionType.Value, "<XRController>{LeftHand}/secondaryButton");
+                briefLicense = briefingActions.AddAction("Font license", InputActionType.Value, "<XRController>{LeftHand}/gripPressed");
+                if (desktopOpenXR)
+                {
+                    briefNext.AddBinding("<ViveController>{LeftHand}/trackpadClicked");
+                    briefClose.AddBinding("<ViveController>{LeftHand}/menu");
+                }
                 briefingPanel.CreateTracked(head);
             }
             else
@@ -263,12 +272,13 @@ namespace VrCommand.Unity
                 if (mission != null && mission.IsSpawned) briefingPanel.Set(mission.Briefing.Value, mission.ReadBriefingParts());
                 var ending = VenueBootstrap.Instance?.Debrief.Active == true;
                 var inputAvailable = tracked ? TrackedInputAvailable : Application.isFocused || Application.isBatchMode;
-                if (ending) briefingPanel.Close();
+                if (ending) { briefingPanel.Close(); trackedBriefing.Reset(); }
+                else if (tracked) UpdateTrackedBriefing(inputAvailable);
                 else if (inputAvailable)
                 {
-                    if (tracked ? briefClose?.WasPressedThisFrame() == true : desktopBriefClose || Keyboard.current?.escapeKey.wasPressedThisFrame == true) briefingPanel.Close();
-                    else if (tracked ? briefNext?.WasPressedThisFrame() == true : desktopBriefNext || Keyboard.current?.bKey.wasPressedThisFrame == true) briefingPanel.Next();
-                    if (tracked ? briefLicense?.WasPressedThisFrame() == true : desktopBriefLicense || Keyboard.current?.lKey.wasPressedThisFrame == true) briefingPanel.License();
+                    if (desktopBriefClose || Keyboard.current?.escapeKey.wasPressedThisFrame == true) briefingPanel.Close();
+                    else if (desktopBriefNext || Keyboard.current?.bKey.wasPressedThisFrame == true) briefingPanel.Next();
+                    if (desktopBriefLicense || Keyboard.current?.lKey.wasPressedThisFrame == true) briefingPanel.License();
                 }
                 desktopBriefNext = desktopBriefClose = desktopBriefLicense = false;
                 if (tracked && !inputAvailable)
@@ -485,8 +495,41 @@ namespace VrCommand.Unity
             head.localPosition = new Vector3(head.localPosition.x, DesktopStanceInput.StandingHeight, head.localPosition.z);
             if (leftHand != null && rightHand != null) UpdateDesktopHands();
         }
+        private void UpdateTrackedBriefing(bool focused)
+        {
+            if (!focused || !HasTracking(leftTracking, leftTracked))
+            {
+                trackedBriefing.Reset();
+                return;
+            }
+            var controller = leftTracked.activeControl?.device;
+            if (controller == null || leftTracking.activeControl?.device != controller)
+            {
+                trackedBriefing.Reset();
+                return;
+            }
+            if (controller != briefingController)
+            {
+                briefingController = controller;
+                briefingActions.devices = new[] { controller };
+                briefingActions.Enable();
+                briefingPanel.SetTrackedControls(controller is UnityEngine.XR.OpenXR.Features.Interactions.HTCViveControllerProfile.ViveController);
+                trackedBriefing.Reset();
+                return; // Value actions resolve their initial button state on the next input update.
+            }
+            var next = briefNext.WasPressedThisFrame();
+            var close = briefClose.WasPressedThisFrame();
+            var license = briefLicense.WasPressedThisFrame();
+            var held = briefNext.IsPressed() || briefClose.IsPressed() || briefLicense.IsPressed();
+            if (!trackedBriefing.Allows(held, next || close || license)) return;
+            if (close) briefingPanel.Close();
+            else if (next) briefingPanel.Next();
+            if (license) briefingPanel.License();
+        }
+
         private void SuspendTrackedInput(bool invalidateAlignment = false)
         {
+            trackedBriefing.Reset();
             trackedWeaponRelease.Reset();
             floorMarkerPress.Reset();
             if (floorCalibration != null && (invalidateAlignment || !floorCalibration.Ready)) floorCalibration.Invalidate();
@@ -596,7 +639,7 @@ namespace VrCommand.Unity
             leftPosition?.Dispose(); rightPosition?.Dispose(); leftRotation?.Dispose(); rightRotation?.Dispose(); trigger?.Dispose(); reload?.Dispose();
             headTracking?.Dispose(); leftTracking?.Dispose(); rightAimTracking?.Dispose();
             headTracked?.Dispose(); leftTracked?.Dispose(); rightAimTracked?.Dispose();
-            briefNext?.Dispose(); briefClose?.Dispose(); briefLicense?.Dispose(); briefingPanel.Dispose();
+            briefingActions?.Dispose(); briefingActions = null; briefingController = null; briefingPanel.Dispose();
             firingRifle?.Dispose();firingRifle=null;
             bodyView?.Dispose();bodyView=null;bodyModels?.Dispose();bodyModels=null;
             if (rifle != null) Destroy(rifle); rifle = null;

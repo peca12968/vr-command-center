@@ -1,5 +1,13 @@
 # 開發進度
 
+## 2026-11-22 玩家簡報依左手控制器提示並保留閱讀位置
+
+遊戲工程 0.50.14（Android 版本碼 79）的任務簡報會將操作繫結到目前有位置與旋轉追蹤的同一支左手控制器。首次連上、換手把、失焦或恢復追蹤時，須先觀察到按鍵全部放開，才接受下一次翻頁或關閉。Quest Touch 與 VIVE Focus 3 型控制器顯示 X／Y，VIVE Wand 顯示觸控板／選單鍵。
+
+使用專案的 Unity 編譯設定離線編譯 Android、Windows 和 Editor 程式集。三份程式集各執行 18 次按鍵狀態斷言；另執行已編譯的 NUnit 按鍵測試，核對四個控制器類別的按鍵定義。面板文字切換與保留頁面的 Unity 測試已編譯。Windows 啟動查核因網域、私人及公用網路皆啟用防火牆通知而拒絕啟動 Editor，該面板測試與實機測試仍待執行，尚未產出新版 APK 或 Windows 玩家。
+
+[編譯紀錄](../artifacts/briefing-controller-05014/compilation.json) · [按鍵測試紀錄](../artifacts/briefing-controller-05014/editor/probe.log) · [玩家簡報操作](PLAYER_BRIEFING.md)
+
 ## 2026-11-22 環境轉接器逐房提示套用、清除或沿用
 
 單房與五房監看器新增 `-IncludeEnvironmentAction`。每秒仍輸出完整的場次與環境設定，轉接程式可用 `Apply`、`Clear`、`Keep` 判斷兩次輸出之間需要的動作。場次或設定序號更新、恢復執行，以及斷線後重新取得有效設定，都會再次提示套用。

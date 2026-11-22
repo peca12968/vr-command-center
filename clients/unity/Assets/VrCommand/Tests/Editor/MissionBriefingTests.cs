@@ -11,6 +11,20 @@ namespace VrCommand.Unity.Tests
 {
     public sealed class MissionBriefingTests
     {
+        [Test] public void ControllerBriefingRequiresANeutralSampleAfterEveryReset()
+        {
+            var input = new TrackedBriefingInput();
+            for (var interruption = 0; interruption < 3; interruption++)
+            {
+                Assert.IsFalse(input.Allows(true, true), "A held button on entry must be ignored");
+                Assert.IsFalse(input.Allows(true, false));
+                Assert.IsFalse(input.Allows(false, true), "A tap in the release frame must not arm the panel");
+                Assert.IsFalse(input.Allows(false, false));
+                Assert.IsTrue(input.Allows(false, true), "An ordinary short tap still counts");
+                Assert.IsTrue(input.Allows(true, true));
+                input.Reset();
+            }
+        }
         [Test] public void EntireMaximumSavedChineseBriefingRoundTripsWithoutTruncation()
         {
             var text = new string('任', 10000); var header = MissionBriefingText.Pack("防線任務", text, out var parts);
@@ -76,6 +90,14 @@ namespace VrCommand.Unity.Tests
                 using (var panel = new MissionBriefingPanel())
                 {
                     panel.Set(MissionBriefingText.Pack("<b>測試</b>", "Original", out var parts), parts); panel.CreateTracked(head.transform); panel.Next();
+                    var footer = head.GetComponentsInChildren<Text>(true).Single(label => label.name == "Controls");
+                    StringAssert.Contains("LEFT X NEXT / Y CLOSE", footer.text);
+                    panel.SetTrackedControls(true);
+                    StringAssert.Contains("LEFT PAD NEXT / MENU CLOSE", footer.text);
+                    panel.SetTrackedControls(false);
+                    StringAssert.Contains("LEFT X NEXT / Y CLOSE", footer.text);
+                    Assert.IsTrue(panel.Open);
+                    Assert.AreEqual(0, panel.Page);
                     Assert.AreEqual(new Vector3(2, 1.7f, 3), head.transform.position); Assert.Less(Quaternion.Angle(Quaternion.Euler(0, 65, 0), head.transform.rotation), .001);
                     foreach (var label in head.GetComponentsInChildren<Text>(true)) Assert.IsFalse(label.supportRichText);
                 }

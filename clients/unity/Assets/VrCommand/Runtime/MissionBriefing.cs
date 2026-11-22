@@ -95,6 +95,20 @@ namespace VrCommand.Unity
         }
     }
 
+    internal sealed class TrackedBriefingInput
+    {
+        private bool armed;
+
+        internal void Reset() { armed = false; }
+
+        internal bool Allows(bool anyHeld, bool anyPressed)
+        {
+            if (armed) return true;
+            armed = !anyHeld && !anyPressed;
+            return false;
+        }
+    }
+
     public sealed class MissionBriefingPanel : IDisposable
     {
         public bool Open { get; private set; }
@@ -105,6 +119,13 @@ namespace VrCommand.Unity
         private string name = "", content = ""; private bool valid;
         private BriefingHeader lastHeader; private IReadOnlyList<FixedString512Bytes> lastParts;
         private GameObject canvas; private Text body, footer; private GUIStyle textStyle, titleStyle;
+        private bool viveWand;
+        internal void SetTrackedControls(bool usesViveWand)
+        {
+            if (viveWand == usesViveWand) return;
+            viveWand = usesViveWand;
+            Refresh();
+        }
         private static Font font;
         public static Font Font => font != null ? font : font = Resources.Load<Font>("VrCommand/Fonts/NotoSansCJKtc-Regular");
         public void Set(BriefingHeader header, IReadOnlyList<FixedString512Bytes> parts)
@@ -151,7 +172,8 @@ namespace VrCommand.Unity
         private void Refresh()
         {
             if (canvas == null) return; canvas.SetActive(Open);
-            body.text = Heading + "\n\n" + pages[page]; footer.text = Counter + "\nX NEXT / Y CLOSE / LEFT GRIP FONT LICENSE";
+            body.text = Heading + "\n\n" + pages[page];
+            footer.text = Counter + (viveWand ? "\nLEFT PAD NEXT / MENU CLOSE" : "\nLEFT X NEXT / Y CLOSE") + " / GRIP FONT LICENSE";
         }
         public void Draw()
         {
