@@ -258,6 +258,7 @@ async function main() {
       await control('message').filter({ hasText: '已載入 3 格' }).waitFor();
     };
     await load();
+    await require('./camera-pointer-drag.cjs')(page, page.locator('#replay-canvas'));
     assert.ok(await control('activity-seek').isHidden(), 'Legacy recordings have no mission clock');
     const activityClip = structuredClone(clip);
     Object.assign(activityClip.header, { missionClockVersion: 1, missionDurationSeconds: 60 });

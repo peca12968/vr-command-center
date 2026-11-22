@@ -215,7 +215,13 @@ export class ReplayScene {
   input() {
     let drag = null;
     this.canvas.addEventListener('contextmenu', event => event.preventDefault());
-    this.canvas.addEventListener('pointerdown', event => { this.canvas.focus(); drag = { id: event.pointerId, x: event.clientX, y: event.clientY, firstX: event.clientX, firstY: event.clientY, pan: event.button === 2 || event.shiftKey }; this.canvas.setPointerCapture(event.pointerId); });
+    this.canvas.addEventListener('pointerdown', event => {
+      if (drag || !event.isPrimary) return;
+      this.canvas.focus();
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, firstX: event.clientX,
+        firstY: event.clientY, pan: event.button === 2 || event.shiftKey };
+      this.canvas.setPointerCapture(event.pointerId);
+    });
     this.canvas.addEventListener('pointermove', event => {
       if (!drag || drag.id !== event.pointerId) return;
       const dx = event.clientX - drag.x, dy = event.clientY - drag.y; drag.x = event.clientX; drag.y = event.clientY;
@@ -224,10 +230,14 @@ export class ReplayScene {
       this.draw();
     });
     this.canvas.addEventListener('pointerup', event => {
-      if (drag && !drag.pan && Math.hypot(event.clientX - drag.firstX, event.clientY - drag.firstY) < 5) this.pick(event);
+      if (!drag || drag.id !== event.pointerId) return;
+      if (!drag.pan && Math.hypot(event.clientX - drag.firstX, event.clientY - drag.firstY) < 5) this.pick(event);
       drag = null;
     });
-    for (const name of ['pointercancel', 'lostpointercapture']) this.canvas.addEventListener(name, () => { drag = null; });
+    for (const name of ['pointercancel', 'lostpointercapture']) this.canvas.addEventListener(name, event => {
+      if (drag?.id === event.pointerId) drag = null;
+    });
+    this.canvas.addEventListener('blur', () => { drag = null; });
     this.canvas.addEventListener('dblclick', event => {
       if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || !this.frame) return;
       const bounds = this.canvas.getBoundingClientRect();
