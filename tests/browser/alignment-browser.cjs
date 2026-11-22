@@ -58,4 +58,5 @@ module.exports = async function alignmentBrowser({ page, api, base, tokens, scre
   await page.locator('#tab-missions').click();
   assert.deepEqual(await api('/missions'), before);
   check(await save.isDisabled(), 'Alignment checks and export preserve the mission catalog');
+  await require('./alignment-room-drafts.cjs')({ context: page.context(), api, base, tokens });
 };
