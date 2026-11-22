@@ -140,6 +140,8 @@ API 使用 `POST /api/sessions/{id}/rooms/{roomId}/players/{playerId}/vr-connect
 
 ### 依電腦分發 Windows VR 連線檔
 
+管理台 0.31.322 可從「批次加入場館名冊」點「下載 VIVE XR 的 Windows 站位表」。準備中 VR 房間已登記的 VIVE XR 玩家會依房號、席號列入 `windows-seat-map.json`。例如第 3 房第 2 席的預設站名是 `R3-S2`。可直接沿用，也可改成場館電腦的既有標籤。同場的 Quest 3 可從旁邊的按鈕下載各自的座位表。名冊或房間配置變更後，請重新下載並核對站名。
+
 主控可用 PowerShell 7 及原始 `vr-venue-connections.zip` 或 `vr-mr-venue-deployment.zip` 匯出指定 Windows 席位。先準備一份版本 1 的對照表，房號與席位均為 1 到 5。`station` 是電腦標籤，開頭須為英文字母或數字，全長至多 32 字元，可用英文字母、數字與連字號。每台電腦與每個席位只填一次。
 
 ```json

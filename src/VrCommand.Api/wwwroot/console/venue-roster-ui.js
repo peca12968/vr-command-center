@@ -10,6 +10,7 @@ export function mountVenueRoster({ getState, canRegister, uuid, download, regist
   const importStatus = document.getElementById('venue-roster-import-status');
   const template = document.getElementById('venue-roster-template');
   const questMap = document.getElementById('venue-roster-quest-map');
+  const windowsMap = document.getElementById('venue-roster-windows-map');
   let reading = null;
   const rows = Array.from({ length: 25 }, (_, index) => {
     const roomId = Math.floor(index / 5) + 1, seat = index % 5;
@@ -47,16 +48,11 @@ export function mountVenueRoster({ getState, canRegister, uuid, download, regist
     return session?.players.find(player => player.roomId === row.roomId && player.seat === row.seat);
   }
 
-  function registeredQuestSeats() {
-    return rows.filter(row => occupant(currentSession(row), row)?.headset === 'Quest3')
-      .map(row => ({ roomId: row.roomId, seat: row.seat + 1, serial: '' }));
-  }
-
   function render() {
     panel.hidden = !canRegister();
     if (panel.hidden || !panel.open) return;
     const { busy, pending } = getState(), locked = busy || !!pending;
-    questMap.disabled = locked || !registeredQuestSeats().length;
+    questMap.disabled = windowsMap.disabled = true;
     fileInput.disabled = locked || !!reading;
     importButton.disabled = fileInput.disabled || !fileInput.files.length;
     const drafts = rows.filter(row => row.name.value.trim());
@@ -65,6 +61,8 @@ export function mountVenueRoster({ getState, canRegister, uuid, download, regist
       const occupied = occupant(session, row);
       const draft = !!row.name.value.trim();
       const mr = session?.environment.mode === 'MR';
+      if (!locked && occupied?.headset === 'Quest3') questMap.disabled = false;
+      if (!locked && occupied?.headset === 'ViveXr' && !mr) windowsMap.disabled = false;
       const available = !!session && !occupied;
       const stale = draft && (!row.target || row.target !== session?.id);
       row.name.disabled = locked || (!available && !draft);
@@ -134,13 +132,25 @@ export function mountVenueRoster({ getState, canRegister, uuid, download, regist
   template.addEventListener('click', () => {
     if (canRegister()) download('venue-roster-template.csv', new Blob([venueRosterCsvTemplate()], { type: 'text/csv;charset=utf-8' }));
   });
-  questMap.addEventListener('click', () => {
+  function downloadSeatMap(headset) {
     if (!canRegister() || !panel.open || panel.closest('[hidden]') || getState().busy || getState().pending) return;
-    const seats = registeredQuestSeats();
+    const windows = headset === 'ViveXr';
+    const seats = [];
+    for (const row of rows) {
+      const session = currentSession(row);
+      if (occupant(session, row)?.headset !== headset || (windows && session.environment.mode === 'MR')) continue;
+      const { roomId } = row, seat = row.seat + 1;
+      seats.push(windows ? { roomId, seat, station: `R${roomId}-S${seat}` } : { roomId, seat, serial: '' });
+    }
     if (!seats.length) return;
-    download('quest-device-map.json', new Blob([JSON.stringify({ version: 1, seats }, null, 2) + '\n'], { type: 'application/json' }));
-    status.textContent = `已匯出 ${seats.length} 席 Quest 3。請在各席的 serial 填入該頭盔的 ADB 序號。`;
-  });
+    download(windows ? 'windows-seat-map.json' : 'quest-device-map.json',
+      new Blob([JSON.stringify({ version: 1, seats }, null, 2) + '\n'], { type: 'application/json' }));
+    status.textContent = windows
+      ? `已匯出 ${seats.length} 席 VIVE XR。站名按房號與席號編排，可改為現場電腦標籤。`
+      : `已匯出 ${seats.length} 席 Quest 3。請在各席的 serial 填入該頭盔的 ADB 序號。`;
+  }
+  questMap.addEventListener('click', () => downloadSeatMap('Quest3'));
+  windowsMap.addEventListener('click', () => downloadSeatMap('ViveXr'));
   fileInput.addEventListener('change', () => { importStatus.textContent = ''; render(); });
   importButton.addEventListener('click', importCsv);
   submit.addEventListener('click', () => {

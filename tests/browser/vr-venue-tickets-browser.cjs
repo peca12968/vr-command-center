@@ -160,6 +160,13 @@ with zipfile.ZipFile(sys.argv[1]) as outer:
       const deviceMap = JSON.parse(await fs.readFile(await mapDownload.path(), 'utf8'));
       assert.deepEqual(deviceMap, { version: 1, seats: roomIds.flatMap(roomId =>
         [1, 3, 5].map(seat => ({ roomId, seat, serial: '' }))) });
+      const [windowsDownload] = await Promise.all([
+        page.waitForEvent('download'), page.locator('#venue-roster-windows-map').click()
+      ]);
+      assert.equal(windowsDownload.suggestedFilename(), 'windows-seat-map.json');
+      const stations = JSON.parse(await fs.readFile(await windowsDownload.path(), 'utf8'));
+      assert.deepEqual(stations, { version: 1, seats: roomIds.flatMap(roomId =>
+        [2, 4].map(seat => ({ roomId, seat, station: `R${roomId}-S${seat}` }))) });
       await roster.locator('summary').click();
       const plan = await api(preview);
       const ready = fence(plan);
