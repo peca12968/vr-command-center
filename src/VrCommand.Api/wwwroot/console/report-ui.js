@@ -1,6 +1,30 @@
 import { matchesFinalCsv } from './report-csv.js';
 
 export const venueScoreFields = ['players', 'ammoUsed', 'shotsHit', 'kills', 'hitsReceived', 'damageTaken'];
+export function scorePlayerLabels(players, roster) {
+  const names = new Map(), prefixes = new Set(), sharedPrefixes = new Set();
+  const seats = new Map((roster ?? []).map(player => [player.id, player]));
+  for (const player of players) {
+    names.set(player.name, (names.get(player.name) ?? 0) + 1);
+    const prefix = player.playerId.slice(0, 8);
+    if (prefixes.has(prefix)) sharedPrefixes.add(prefix);
+    prefixes.add(prefix);
+  }
+  return players.map(player => {
+    const prefix = player.playerId.slice(0, 8);
+    const id = sharedPrefixes.has(prefix) ? player.playerId : prefix;
+    let detail = '';
+    if (names.get(player.name) > 1 && Array.isArray(roster)) {
+      const member = seats.get(player.playerId);
+      if (!member) detail = ' · 已離場';
+      else if (member.roomId === player.roomId && Number.isInteger(member.seat) && member.seat >= 0 && member.seat < 5)
+        detail = ` · 第 ${member.seat + 1} 席`;
+    }
+    const optionName = `${player.name} · 房間 ${player.roomId}${detail} · ${id}`;
+    return { player, optionName, tableName: names.get(player.name) > 1 ? optionName : player.name };
+  });
+}
+
 export function playerScoreTotals(players) {
   const totals = { ammoUsed: 0n, shotsHit: 0n, kills: 0n, hitsReceived: 0n, damageTaken: 0n };
   for (const player of players) {

@@ -1,3 +1,5 @@
+import { scorePlayerLabels } from './report-ui.js';
+
 const origins = new Set(['Simulation', 'GameServer']);
 const sequence = value => Number.isSafeInteger(value) && value >= 0;
 const roomsMatch = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length > 0 && a.length <= 5 && a.length === b.length
@@ -140,11 +142,12 @@ export function mountClosure(getState, unauthorized, openReview, report) {
     const players = report.players(), roomId = report.roomId();
     const observerRoomId = actor?.role === 'RoomController' ? actor.roomId : null;
     const shown = active && session?.state === 'Ended' && players.length > 0;
-    const options = JSON.stringify(shown ? [session.id, players.map(player => [player.playerId, player.name, player.roomId])] : null);
+    const labels = shown ? scorePlayerLabels(players, session.players) : [];
+    const options = JSON.stringify(shown ? [session.id, labels.map(({ player, optionName }) => [player.playerId, optionName])] : null);
     if (options !== reviewOptions) {
       const previous = reviewPlayer.dataset.session === session?.id ? reviewPlayer.value : '';
-      reviewPlayer.replaceChildren(new Option('請選擇玩家', ''), ...(shown ? players : []).map(player =>
-        new Option(`${player.name} · 房間 ${player.roomId} · ${player.playerId.slice(0, 8)}`, player.playerId)));
+      reviewPlayer.replaceChildren(new Option('請選擇玩家', ''), ...labels.map(({ player, optionName }) =>
+        new Option(optionName, player.playerId)));
       reviewPlayer.value = shown && players.some(player => player.playerId === previous) ? previous : '';
       reviewPlayer.dataset.session = shown ? session.id : '';
       reviewOptions = options;

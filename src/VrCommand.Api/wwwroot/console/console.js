@@ -13,7 +13,7 @@ import { mountVenueHardwareReview } from './venue-hardware-review-ui.js';
 import { mountVenueRoster } from './venue-roster-ui.js';
 import { mountVenueSettingScope } from './venue-setting-scope-ui.js';
 import { mountOperatorNetwork } from './operator-network-ui.js';
-import { mountReport, mountVenueReport, playerScoreTotals, venueScoreFields } from './report-ui.js';
+import { mountReport, mountVenueReport, playerScoreTotals, scorePlayerLabels, venueScoreFields } from './report-ui.js';
 import { encodeDepartedPlayersCsv, matchesDebriefCsv } from './report-csv.js';
 import { mountVenueHistory } from './venue-history-ui.js';
 import { mountVenueDebriefSeats } from './venue-debrief-ui.js';
@@ -2045,7 +2045,7 @@ function renderStatistics() {
   const status = $('statistics-scope-status');
   const text = linked ? `${room === null ? '全場' : '房間 ' + room} · ${players.length} 名玩家戰績` : '';
   if (status.textContent !== text) status.textContent = text;
-  const rows = players.map(player => row([player.name, player.ammoUsed, player.kills, player.damageTaken,
+  const rows = scorePlayerLabels(players, state.session?.players).map(({ player, tableName }) => row([tableName, player.ammoUsed, player.kills, player.damageTaken,
     player.hitsReceived, player.accuracyPercent + '%', player.health, ...(linked ? [player.roomId] : [])]));
   if (rows.length) $('statistics').replaceChildren(...rows);
   else emptyTable('statistics', linked ? 8 : 7, room === null ? '加入玩家後顯示統計' : '此房尚無玩家戰績');

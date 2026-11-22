@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { encodeUnconfirmedSeatsCsv, matchesReportRows } from '../../src/VrCommand.Api/wwwroot/console/report-csv.js';
-const code = await readFile(new URL('../../src/VrCommand.Api/wwwroot/console/closure-ui.js', import.meta.url), 'utf8');
-const { closureView, debriefReceiptPlayers } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+import { closureView, debriefReceiptPlayers } from '../../src/VrCommand.Api/wwwroot/console/closure-ui.js';
 const session = { id: 'session', sequence: 20, state: 'Ended', roomIds: [1], mission: { definition: { durationSeconds: 600 } }, combatStream: { streamId: 'stream', origin: 'Simulation', acceptedSequence: 0, sealed: true, missionClockVersion: 1 } };
 const stats = { sessionId: session.id, throughSequence: 20, pendingTelemetry: false, origin: null };
 const world = { header: { schemaVersion: 1, sessionId: session.id, streamId: 'stream', origin: 'Simulation', roomIds: [1], missionClockVersion: 1, missionDurationSeconds: 600 }, acceptedSequence: 2, complete: true };
