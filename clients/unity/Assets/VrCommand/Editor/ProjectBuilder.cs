@@ -291,11 +291,14 @@ namespace VrCommand.Unity.Editor
         {
             var path = Path.GetFullPath(Path.Combine(Application.dataPath, "../../..", relativePath));
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            var receipt = new PlayerBuildReceipt { target = target.ToString(), outputPath = path, unityVersion = Application.unityVersion,
-                gameVersion = PlayerSettings.bundleVersion,
-                sourceFingerprint = SourceFingerprint(),
-                sceneNetworkId = GlobalObjectId.GetGlobalObjectIdSlow(GameObject.Find("Scene Authority").GetComponent<NetworkObject>()).ToString(),
-                playerPrefabId = GlobalObjectId.GetGlobalObjectIdSlow(GameObject.Find("Network Manager").GetComponent<NetworkManager>().NetworkConfig.PlayerPrefab.GetComponent<NetworkObject>()).ToString() };
+            PlayerBuildReceipt receipt = target == BuildTarget.Android ? new QuestBuildReceipt() : new PlayerBuildReceipt();
+            receipt.target = target.ToString();
+            receipt.outputPath = path;
+            receipt.unityVersion = Application.unityVersion;
+            receipt.gameVersion = PlayerSettings.bundleVersion;
+            receipt.sourceFingerprint = SourceFingerprint();
+            receipt.sceneNetworkId = GlobalObjectId.GetGlobalObjectIdSlow(GameObject.Find("Scene Authority").GetComponent<NetworkObject>()).ToString();
+            receipt.playerPrefabId = GlobalObjectId.GetGlobalObjectIdSlow(GameObject.Find("Network Manager").GetComponent<NetworkManager>().NetworkConfig.PlayerPrefab.GetComponent<NetworkObject>()).ToString();
             var options = new BuildPlayerOptions { scenes = new[] { ScenePath }, locationPathName = path,
                 target = target, options = BuildOptions.Development };
             BuildReport report;
@@ -308,6 +311,13 @@ namespace VrCommand.Unity.Editor
             if (report.summary.result != BuildResult.Succeeded) throw new BuildFailedException("VR Command player build failed.");
             receipt.completedAtUtc = DateTime.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
             receipt.totalBytes = (long)report.summary.totalSize;
+            if (receipt is QuestBuildReceipt quest)
+            {
+                using var apk = File.OpenRead(path);
+                using var sha = SHA256.Create();
+                quest.apkSha256 = BitConverter.ToString(sha.ComputeHash(apk)).Replace("-", "").ToLowerInvariant();
+                quest.androidVersionCode = PlayerSettings.Android.bundleVersionCode;
+            }
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(path), "build-receipt.json"), JsonUtility.ToJson(receipt, true));
         }
 
@@ -374,7 +384,13 @@ namespace VrCommand.Unity.Editor
             AssetDatabase.SaveAssetIfDirty(settings);
         }
 
-        [Serializable] private sealed class PlayerBuildReceipt
+        [Serializable] private sealed class QuestBuildReceipt : PlayerBuildReceipt
+        {
+            public string apkSha256;
+            public int androidVersionCode;
+        }
+
+        [Serializable] private class PlayerBuildReceipt
         {
             public int schemaVersion = 1;
             public int guardedCombatStreamVersion = 1;

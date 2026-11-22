@@ -56,6 +56,11 @@ if ($Target -in @('Desktop', 'Quest')) {
     if ($receipt.schemaVersion -ne 1 -or $receipt.target -ne $expectedTarget -or [IO.Path]::GetFullPath($receipt.outputPath) -ne [IO.Path]::GetFullPath($expectedOutput) -or $receipt.sourceFingerprint -notmatch '^[a-f0-9]{64}$') {
         throw "Unity build receipt does not match $Target. Log: $logPath"
     }
+    if ($Target -eq 'Quest') {
+        $android = Join-Path $editor.DirectoryName 'Data/PlaybackEngines/AndroidPlayer'
+        & python (Join-Path $PSScriptRoot 'complete-quest-build.py') --apk $expectedOutput --sdk (Join-Path $android 'SDK') --jdk (Join-Path $android 'OpenJDK')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not verify and publish the Quest APK delivery receipt.' }
+    }
 } elseif ((Get-Item -LiteralPath $expectedOutput).LastWriteTimeUtc -lt $startedAt.AddSeconds(-2)) {
     throw "Unity did not produce a fresh $Target output. Log: $logPath"
 }

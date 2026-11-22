@@ -332,15 +332,7 @@ def quest_native_libraries(apk, *, extract_native_libs):
     return summary
 
 
-def verify_quest(apk, sdk, jdk, game):
-    require(apk.is_file() and apk.suffix.lower() == '.apk', 'Choose the original Quest APK')
-    receipt_bytes = apk.with_suffix('.receipt.json').read_bytes()
-    receipt = json.loads(receipt_bytes)
-    require(receipt.get('artifact') == apk.name and type(receipt.get('bytes')) is int
-            and apk.stat().st_size == receipt['bytes'] and digest(apk) == receipt.get('sha256'),
-            'Quest APK differs from its original release receipt')
-    require_matching_identity(game, identity(receipt['source'], 'Android'),
-                              'Quest APK differs from the matching Windows pair; build source or network identity differs')
+def inspect_quest(apk, sdk, jdk):
     suffix = '.exe' if os.name == 'nt' else ''
     tools = sdk / 'build-tools' / '36.0.0'
     aapt, java, signer = tools / ('aapt2' + suffix), jdk / 'bin' / ('java' + suffix), tools / 'lib/apksigner.jar'
@@ -352,17 +344,36 @@ def verify_quest(apk, sdk, jdk, game):
 
     badging = run(aapt, 'dump', 'badging', apk)
     meta = quest_metadata(badging, run(java, '-jar', signer, 'verify', '--verbose', '--print-certs', apk))
-    require(meta['version'] == receipt.get('version') and meta['versionCode'] == receipt.get('versionCode')
+    manifest = quest_manifest_metadata(badging, run(aapt, 'dump', 'xmltree', apk, '--file', 'AndroidManifest.xml'))
+    libraries = quest_native_libraries(apk, extract_native_libs=manifest['extractNativeLibs'])
+    return meta, manifest, libraries
+
+
+def verify_quest(apk, sdk, jdk, game):
+    require(apk.is_file() and apk.suffix.lower() == '.apk', 'Choose the original Quest APK')
+    receipt_bytes = apk.with_suffix('.receipt.json').read_bytes()
+    receipt = json.loads(receipt_bytes)
+    require(receipt.get('artifact') == apk.name and type(receipt.get('bytes')) is int
+            and apk.stat().st_size == receipt['bytes'] and digest(apk) == receipt.get('sha256'),
+            'Quest APK differs from its original release receipt')
+    require_matching_identity(game, identity(receipt['source'], 'Android'),
+                              'Quest APK differs from the matching Windows pair; build source or network identity differs')
+    meta, android_manifest, native_libraries = inspect_quest(apk, sdk, jdk)
+    require(meta['version'] == receipt.get('version') and type(receipt.get('versionCode')) is int
+            and meta['versionCode'] == receipt['versionCode']
             and meta['architecture'] == receipt.get('architecture'), 'Quest APK version or architecture differs from the release receipt')
     if meta['versionCode'] >= 78 or 'gameVersion' in game:
         require(game.get('gameVersion') == meta['version'], 'Quest APK game version differs from the OpenXR build receipts')
-        meta['buildEnabledInteractionProfiles'] = receipt['source']['enabledInteractionProfiles']
+        meta = dict(meta, buildEnabledInteractionProfiles=receipt['source']['enabledInteractionProfiles'])
+    if meta['versionCode'] >= 78 or 'apkSha256' in receipt['source'] or 'androidVersionCode' in receipt['source']:
+        require(receipt['source'].get('apkSha256') == receipt['sha256']
+                and type(receipt['source'].get('androidVersionCode')) is int
+                and receipt['source'].get('androidVersionCode') == meta['versionCode'],
+                'Quest APK differs from the original Unity build output')
     for field in ('applicationId', 'minSdk', 'targetSdk', 'signatureV2', 'signerSha256'):
         if field in receipt:
             require(type(receipt[field]) is type(meta[field]) and receipt[field] == meta[field],
                     f'Quest APK {field} differs from the release receipt')
-    android_manifest = quest_manifest_metadata(badging, run(aapt, 'dump', 'xmltree', apk, '--file', 'AndroidManifest.xml'))
-    native_libraries = quest_native_libraries(apk, extract_native_libs=android_manifest['extractNativeLibs'])
     require(digest(apk) == receipt['sha256'], 'Quest APK changed during verification')
     return {**meta, 'bytes': receipt['bytes'], 'sha256': receipt['sha256'], 'androidManifest': android_manifest,
             'nativeLibraries': native_libraries, 'receiptSha256': hashlib.sha256(receipt_bytes).hexdigest()}

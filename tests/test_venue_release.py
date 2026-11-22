@@ -423,10 +423,15 @@ class VenueReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'OpenXR build receipts'):
                     release.verify_quest(apk, self.root, self.root, game)
                 modern_receipt['source'] = dict(receipt['source'], gameVersion=modern_meta['version'],
-                                                enabledInteractionProfiles=touch)
+                                                enabledInteractionProfiles=touch, apkSha256=receipt['sha256'], androidVersionCode=78)
                 self.write(self.root, 'game.receipt.json', modern_receipt)
                 result = release.verify_quest(apk, self.root, self.root, dict(game, gameVersion=modern_meta['version']))
                 self.assertEqual(result['buildEnabledInteractionProfiles'], touch)
+                for changes in ({'apkSha256': None}, {'androidVersionCode': 77}, {'androidVersionCode': 78.0}):
+                    with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, 'original Unity build output'):
+                        bad_source = dict(modern_receipt['source'], **changes)
+                        self.write(self.root, 'game.receipt.json', dict(modern_receipt, source=bad_source))
+                        release.verify_quest(apk, self.root, self.root, dict(game, gameVersion=modern_meta['version']))
 
             original_native_check = release.quest_native_libraries
 
@@ -439,6 +444,43 @@ class VenueReleaseTests(unittest.TestCase):
             with patch.object(release, 'quest_native_libraries', side_effect=replace_apk), \
                     self.assertRaisesRegex(ValueError, 'changed during verification'):
                 release.verify_quest(apk, self.root, self.root, game)
+
+    def test_publish_quest_receipt_preserves_previous_on_failed_or_changed_build(self):
+        publisher = release.local_module('complete-quest-build')
+        apk = self.root / 'game.apk'
+        self.write_native_apk(apk)
+        profiles = ['UnityEngine.XR.OpenXR.Features.Interactions.' + name for name in
+                    ('MetaQuestTouchPlusControllerProfile', 'OculusTouchControllerProfile')]
+        source = dict(self.source, target='Android', outputPath=str(apk), gameVersion='0.50.13',
+                      androidVersionCode=78, apkSha256=release.digest(apk), enabledInteractionProfiles=profiles)
+        meta = {'version': '0.50.13', 'versionCode': 78, 'signerSha256': 'b' * 64, 'architecture': 'arm64-v8a',
+                'signatureV2': True, 'minSdk': 32, 'targetSdk': 35, 'applicationId': release.QUEST_APP}
+        self.write(self.root, 'build-receipt.json', source)
+        with patch.object(publisher.release, 'inspect_quest', return_value=(meta, {}, {})) as inspect:
+            output = publisher.complete(apk, self.root, self.root)
+            original = output.read_bytes()
+            self.assertEqual(json.loads(original), dict(meta, source=source, sha256=source['apkSha256'],
+                                                        artifact=apk.name, bytes=apk.stat().st_size))
+            game = dict(release.identity(self.source, 'StandaloneWindows64'), gameVersion='0.50.13')
+            verified = publisher.release.verify_quest(apk, self.root, self.root, game)
+            self.assertEqual(verified['buildEnabledInteractionProfiles'], profiles)
+            self.assertEqual(verified['receiptSha256'], hashlib.sha256(original).hexdigest())
+            for changes in ({'androidVersionCode': 79}, {'apkSha256': 'c' * 64}, {'outputPath': 'other.apk'},
+                            {'enabledInteractionProfiles': []}):
+                with self.subTest(changes=changes), self.assertRaises(ValueError):
+                    self.write(self.root, 'build-receipt.json', dict(source, **changes))
+                    publisher.complete(apk, self.root, self.root)
+                self.assertEqual(output.read_bytes(), original)
+            self.write(self.root, 'build-receipt.json', source)
+
+            def replace_apk(*_):
+                apk.write_bytes(b'next build')
+                return meta, {}, {}
+
+            inspect.side_effect = replace_apk
+            with self.assertRaisesRegex(ValueError, 'changed during verification'):
+                publisher.complete(apk, self.root, self.root)
+            self.assertEqual(output.read_bytes(), original)
 
     def test_native_abi_is_checked_against_library_contents(self):
         apk = self.root / 'game.apk'
