@@ -1,5 +1,11 @@
 # 開發進度
 
+## 2026-11-22 任務範本局部套用
+
+管理台 0.31.315 的範本比對可分別套用環境和物件配置。瀏覽器以本機 IPC 連線到封裝版管理服務，從已保存的 180 秒任務開始，將時間改成 360 秒，再套用另一份範本的 MR 暴風雨、夜晚、閃電與物件位置。套用期間版本仍為第 1 版，保存為第 2 版後重新載入，任務名稱、簡報、時間與配置均符合預期。另驗證相同環境不會標為修改、空配置替換可以復原，及復原／重做配置時保留環境。 [操作說明](MISSION_VERSIONS.md) · [封裝版 UI 驗證](../artifacts/mission-template-parts-031315/final/ui-api.log)
+
+此功能屬管理端。場館包沿用 Windows／Quest 遊戲 0.50.12。 [五房場館包](../artifacts/mission-template-parts-031315/final/VRCommand-Venue-0.31.315.zip) · [離線核對](../artifacts/mission-template-parts-031315/final/verified.json)
+
 ## 2026-11-22 離線玩家回放音效
 
 管理端 0.31.314 已封裝[五房場館包](../artifacts/offline-player-audio-031314/VRCommand-Venue-0.31.314.zip)與[單檔播放器](../artifacts/offline-player-audio-031314/VRCommand-Player-Replay.html)。播放器預設靜音，可在本機依任務畫格播放內嵌的雨聲、雷聲與角色事件音效。Chromium 以實際音訊節點驗證播放、暫停、關閉雷電與房間篩選。[播放器測試](../artifacts/offline-player-audio-031314/final-browser.log) · [25 項相關測試](../artifacts/offline-player-audio-031314/final-models.log)
