@@ -151,6 +151,16 @@ with zipfile.ZipFile(sys.argv[1]) as outer:
       await page.locator('#vr-venue-status').filter({ hasText: '名冊已變更' }).waitFor();
       await load.click();
       await status.filter({ hasText: '已讀取 25 席' }).waitFor();
+      const roster = page.locator('#venue-roster-admissions');
+      await roster.locator('summary').click();
+      const [mapDownload] = await Promise.all([
+        page.waitForEvent('download'), page.locator('#venue-roster-quest-map').click()
+      ]);
+      assert.equal(mapDownload.suggestedFilename(), 'quest-device-map.json');
+      const deviceMap = JSON.parse(await fs.readFile(await mapDownload.path(), 'utf8'));
+      assert.deepEqual(deviceMap, { version: 1, seats: roomIds.flatMap(roomId =>
+        [1, 3, 5].map(seat => ({ roomId, seat, serial: '' }))) });
+      await roster.locator('summary').click();
       const plan = await api(preview);
       const ready = fence(plan);
       const mismatch = structuredClone(ready); mismatch.rooms[4].streamId = randomUUID();

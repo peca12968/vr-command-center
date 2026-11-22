@@ -9,6 +9,7 @@ export function mountVenueRoster({ getState, canRegister, uuid, download, regist
   const importButton = document.getElementById('venue-roster-import');
   const importStatus = document.getElementById('venue-roster-import-status');
   const template = document.getElementById('venue-roster-template');
+  const questMap = document.getElementById('venue-roster-quest-map');
   let reading = null;
   const rows = Array.from({ length: 25 }, (_, index) => {
     const roomId = Math.floor(index / 5) + 1, seat = index % 5;
@@ -46,10 +47,16 @@ export function mountVenueRoster({ getState, canRegister, uuid, download, regist
     return session?.players.find(player => player.roomId === row.roomId && player.seat === row.seat);
   }
 
+  function registeredQuestSeats() {
+    return rows.filter(row => occupant(currentSession(row), row)?.headset === 'Quest3')
+      .map(row => ({ roomId: row.roomId, seat: row.seat + 1, serial: '' }));
+  }
+
   function render() {
     panel.hidden = !canRegister();
     if (panel.hidden || !panel.open) return;
     const { busy, pending } = getState(), locked = busy || !!pending;
+    questMap.disabled = locked || !registeredQuestSeats().length;
     fileInput.disabled = locked || !!reading;
     importButton.disabled = fileInput.disabled || !fileInput.files.length;
     const drafts = rows.filter(row => row.name.value.trim());
@@ -126,6 +133,13 @@ export function mountVenueRoster({ getState, canRegister, uuid, download, regist
   });
   template.addEventListener('click', () => {
     if (canRegister()) download('venue-roster-template.csv', new Blob([venueRosterCsvTemplate()], { type: 'text/csv;charset=utf-8' }));
+  });
+  questMap.addEventListener('click', () => {
+    if (!canRegister() || !panel.open || panel.closest('[hidden]') || getState().busy || getState().pending) return;
+    const seats = registeredQuestSeats();
+    if (!seats.length) return;
+    download('quest-device-map.json', new Blob([JSON.stringify({ version: 1, seats }, null, 2) + '\n'], { type: 'application/json' }));
+    status.textContent = `已匯出 ${seats.length} 席 Quest 3。請在各席的 serial 填入該頭盔的 ADB 序號。`;
   });
   fileInput.addEventListener('change', () => { importStatus.textContent = ''; render(); });
   importButton.addEventListener('click', importCsv);

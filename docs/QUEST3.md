@@ -526,6 +526,8 @@ pwsh -NoProfile -File .\scripts\deploy-quest.ps1 -VenueBundle .\quest-mr-venue.z
 
 #### 用裝置清單部署 25 席
 
+控制台 0.31.321 支援從已登記的名冊建立清單。主控在場次準備期間展開五房名冊，點「下載已登記的 Quest 3 座位表」。下載的 `quest-device-map.json` 依房號、席號排列，只包含目前準備中場次已登記的 Quest 3 玩家。每席的 `serial` 留白，請按頭盔標籤填入實際 ADB 序號。下載後若更改席位或頭盔，請重新匯出並核對。混用 VIVE 或只有部分席位使用 Quest 時，搭配原場館包部署須加上 `-AllowPartialMap`。可以先用 `-CheckSeatUsb -DeviceMap .\quest-device-map.json -SeatUsbSummary` 核對填好的清單。
+
 在各台 Quest 3 授權 USB 偵錯。建立 25 席清單後，依實體標籤把每個 `REPLACE-*` 換成對應的 ADB 裝置序號。每組房號與席位須對應一個唯一序號，清單只保存在操作電腦。可以在配票前用 `-PrepareQuestApks` 安裝原發行 APK。腳本透過 `adb devices -l` 讀取授權狀態及 ADB 連線識別，再用 Android 套件管理器查詢已啟用的應用程式版本。 [配票前準備](#配票前準備-quest-apk) · [ADB 命令參考](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/user/adb.1.md)
 
 ```powershell
