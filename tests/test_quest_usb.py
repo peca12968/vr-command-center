@@ -405,11 +405,14 @@ exit $LASTEXITCODE
                 '    ($env:VR_QUEST_USB_FIXTURE | ConvertFrom-Json -AsHashtable).inventory\n}\n', encoding='utf-8')
             device_map = folder / 'seats.json'
             device_map.write_text(json.dumps(dict(version=1, seats=seats)), encoding='utf-8')
-            for strict, last_model, last_state, expected_exit in [
-                (True, 'quest-3', 'device', 0), (True, 'other-model', 'device', 1),
-                (True, None, 'device', 1), (True, 'quest-3', 'offline', 1), (False, 'other-model', 'device', 0),
+            for room, strict, last_model, last_state, expected_exit in [
+                (None, True, 'quest-3', 'device', 0), (None, True, 'other-model', 'device', 1),
+                (None, True, None, 'device', 1), (None, True, 'quest-3', 'offline', 1),
+                (None, False, 'other-model', 'device', 0),
+                (1, True, 'quest-3', 'offline', 0), (5, True, 'quest-3', 'offline', 1),
+                (5, True, 'other-model', 'device', 1), (5, False, 'other-model', 'device', 0),
             ]:
-                with self.subTest(strict=strict, model=last_model, state=last_state):
+                with self.subTest(room=room, strict=strict, model=last_model, state=last_state):
                     states = dict.fromkeys(ids, 'device')
                     models = dict.fromkeys(ids, 'quest-3')
                     last = seats[-1]['serial']
@@ -420,6 +423,8 @@ exit $LASTEXITCODE
                         del models[last]
                     inventory = dict(Status='reachable', Entries=states, ModelHints=models, Unidentified=0)
                     cmd = PNP_FIXTURE + '\n& $env:VR_DEPLOY_SCRIPT -CheckSeatUsb -DeviceMap $env:VR_TEST_MAP'
+                    if room:
+                        cmd += f' -RoomId {room}'
                     if strict:
                         cmd += ' -RequireQuest3ModelHint'
                     result = subprocess.run(['pwsh', '-NonInteractive', '-NoProfile', '-Command', cmd + '\nexit $LASTEXITCODE'],
@@ -430,11 +435,15 @@ exit $LASTEXITCODE
                     self.assertEqual(result.returncode, expected_exit, result.stderr)
                     self.assertNotIn('fixture-serial', result.stdout + result.stderr)
                     mapped = json.loads(result.stdout)['mapped']
-                    self.assertEqual(mapped['allInDeviceState'], last_state == 'device')
+                    self.assertEqual(mapped.get('roomId'), room)
+                    wanted = [(row['roomId'], row['seat']) for row in seats if room is None or row['roomId'] == room]
+                    self.assertEqual([(row['roomId'], row['seat']) for row in mapped['seats']], wanted)
+                    affected = (5, 5) in wanted
+                    self.assertEqual(mapped['allInDeviceState'], last_state == 'device' or not affected)
                     if strict:
                         self.assertEqual(mapped['modelCheck'], dict(
-                            quest3=25 if expected_exit == 0 else 24, otherModel=int(last_model == 'other-model'),
-                            unknownModel=int(last_model is None), unconnected=int(last_state == 'offline'),
+                            quest3=len(wanted) - int(expected_exit != 0), otherModel=int(affected and last_model == 'other-model'),
+                            unknownModel=int(affected and last_model is None), unconnected=int(affected and last_state == 'offline'),
                             allQuest3=expected_exit == 0))
                     else:
                         self.assertNotIn('modelCheck', mapped)
@@ -466,6 +475,19 @@ exit $LASTEXITCODE
             self.assertEqual(detected['windowsEvidence'], ['adb-interface', 'adb-driver-problem'])
             self.assertEqual(detected['adbProblemCodes'], [28])
             self.assertNotIn('fixture-serial', diagnosed.stdout + diagnosed.stderr)
+
+            rows[1]['serial'] = rows[0]['serial'].upper()
+            path.write_text(json.dumps(dict(version=1, seats=rows)), encoding='utf-8')
+            for room, states in [(1, ['ambiguous-map']), (3, [])]:
+                scoped = cmd.replace('-CheckSeatUsb', f'-CheckSeatUsb -RoomId {room} -RequireQuest3ModelHint')
+                result = subprocess.run(['pwsh', '-NonInteractive', '-NoProfile', '-Command', scoped], env=env,
+                                        capture_output=True, encoding='utf-8', timeout=15)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                mapped = json.loads(result.stdout)['mapped']
+                self.assertEqual(mapped['roomId'], room)
+                self.assertEqual([row['state'] for row in mapped['seats']], states)
+                self.assertFalse(mapped['allInDeviceState'])
+                self.assertFalse(mapped['modelCheck']['allQuest3'])
 
     def test_partial_inventory_including_wireless_and_ambiguous_devices(self):
         five = [USB_ROOT + str(i) for i in range(5)]

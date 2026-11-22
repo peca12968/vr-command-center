@@ -76,6 +76,12 @@ pwsh -NoProfile -NonInteractive -File .\scripts\check-quest-usb.ps1
 
 ## 首次安裝與啟動檢查
 
+已有座位表時，可在部署前只核對準備開放的房間。以下指令讀取本機裝置清單，對應第 3 房已指定的每一席。若座位表只填了兩席，結果就涵蓋這兩席。輸出中的 Windows 與 ADB 總數代表整台工作站，房號與席位明細顯示本次選擇的範圍。
+
+```powershell
+.\scripts\deploy-quest.ps1 -CheckSeatUsb -DeviceMap .\device-map.json -RoomId 3 -RequireQuest3ModelHint -SeatUsbSummary
+```
+
 單席部署也會核對 Android 的安裝回覆。安裝範圍為頭盔目前的 Android 使用者與 `com.vrcommand.quest`。遇到安裝拒絕、只收到進度文字或最後一行缺少 `Success` 時，工具會在寫入玩家連線檔及啟動遊戲前停止。若指定發行報告，成功安裝後仍會讀回裝置上的 APK 核對雜湊。
 
 使用場館包時，可先在未接頭盔的電腦執行 `deploy-quest.ps1 -SmokeTest -CheckOnly -RequireOpenXR`。工具從解壓目錄讀取發行報告，核對遊戲 APK 的雜湊及支援啟動檢查的版本。回條中的 `local-apk-verified` 表示本機檔案核對成功。頭盔上的 OpenXR 顯示與輸入須在實際啟動後確認。 [場館包操作](VENUE_FIELD_KIT.md)

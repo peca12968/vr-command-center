@@ -62,7 +62,7 @@ function Read-ExistingAdbInventory([int]$Port) {
     finally { $client.Dispose() }
 }
 
-function Get-QuestUsbReport($Inventory, [int]$Expected, $MappedSeats, [switch]$RequireQuest3ModelHint) {
+function Get-QuestUsbReport($Inventory, [int]$Expected, $MappedSeats, [switch]$RequireQuest3ModelHint, [int]$MappedRoomId) {
     $usb = [ordered]@{
         observed = $false; metaUsbNodes = 0; portableMediaInterfaces = 0
         adbInterfaces = 0; adbInterfacesWithProblems = 0; unknownInterfaceDescriptors = 0; unknownAdbDriverStates = 0
@@ -189,6 +189,7 @@ function Get-QuestUsbReport($Inventory, [int]$Expected, $MappedSeats, [switch]$R
         $adbAliases = [Collections.Generic.HashSet[string]]::new([string[]]@($Inventory.Entries.Keys), [StringComparer]::Ordinal)
         foreach ($row in $MappedSeats) { $assigned[$row.serial] = 1 + $assigned[$row.serial] }
         $seats = @(foreach ($row in $MappedSeats) {
+            if ($MappedRoomId -and $MappedRoomId -ne $row.roomId) { continue }
             $id = $row.serial
             $state = if ($id -notmatch '\A[a-z0-9._-]{1,128}\z') { 'not-usb-serial' }
                 elseif ($assigned[$id] -ne 1) { 'ambiguous-map' }
@@ -217,7 +218,8 @@ function Get-QuestUsbReport($Inventory, [int]$Expected, $MappedSeats, [switch]$R
             $seatReport
         })
         $ready = @($seats | Where-Object state -EQ 'device').Count
-        $report.mapped = [ordered]@{ seats = $seats; connected = $ready; allInDeviceState = $ready -eq $seats.Count }
+        $report.mapped = [ordered]@{ seats = $seats; connected = $ready; allInDeviceState = $seats.Count -gt 0 -and $ready -eq $seats.Count }
+        if ($MappedRoomId) { $report.mapped.roomId = $MappedRoomId }
         if ($RequireQuest3ModelHint) {
             $quest3 = @($seats | Where-Object { $_.modelHint -ceq 'quest-3' }).Count
             $other = @($seats | Where-Object { $_.modelHint -ceq 'other-model' }).Count
@@ -226,7 +228,7 @@ function Get-QuestUsbReport($Inventory, [int]$Expected, $MappedSeats, [switch]$R
                 otherModel = $other
                 unknownModel = $ready - $quest3 - $other
                 unconnected = $seats.Count - $ready
-                allQuest3 = $quest3 -eq $seats.Count
+                allQuest3 = $seats.Count -gt 0 -and $quest3 -eq $seats.Count
             }
         }
     }
@@ -267,6 +269,9 @@ function Write-QuestUsbReport($Report, [switch]$Summary) {
         "Windows USB 偵錯介面問題：$(Format-QuestUsbProblemCodes $report.windows.adbProblemCodes)。"
     }
     if ($report.mapped) {
+        if ($report.mapped.roomId) {
+            "第 $($report.mapped.roomId) 房 USB 核對：座位表已指定 $($report.mapped.seats.Count) 席。"
+        }
         $seatLabels = @{
             'not-usb-serial' = '此對應值不適用於 USB 核對'
             'ambiguous-map' = '座位表重複指定同一 USB 識別'

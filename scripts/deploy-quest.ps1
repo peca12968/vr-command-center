@@ -15,7 +15,7 @@ param(
     [Parameter(ParameterSetName='Player')][Parameter(ParameterSetName='Bundle')][switch]$RecordLinkMetrics,
     [Parameter(Mandatory, ParameterSetName='Venue')][string]$VenueManifest,
     [Parameter(Mandatory, ParameterSetName='Bundle')][Parameter(Mandatory, ParameterSetName='CapturePlan')][Parameter(Mandatory, ParameterSetName='Windows')][string]$VenueBundle,
-    [Parameter(ParameterSetName='Bundle')][ValidateRange(1,5)][int]$RoomId,
+    [Parameter(ParameterSetName='Bundle')][Parameter(ParameterSetName='SeatUsb')][ValidateRange(1,5)][int]$RoomId,
     [Parameter(ParameterSetName='Bundle')][ValidateRange(1,5)][int]$Seat,
     [Parameter(ParameterSetName='Bundle')][Parameter(Mandatory, ParameterSetName='CapturePlan')][Parameter(Mandatory, ParameterSetName='PrepareApks')][Parameter(Mandatory, ParameterSetName='SeatUsb')][ValidateNotNullOrEmpty()][string]$DeviceMap,
     [Parameter(Mandatory, ParameterSetName='SeatUsb')][switch]$CheckSeatUsb,
@@ -2301,7 +2301,7 @@ if ($PSCmdlet.ParameterSetName -eq 'SeatUsb') {
     if (-not $CheckSeatUsb) { throw 'Specify -CheckSeatUsb to inspect the mapped USB seats.' }
     $mappedSeats = @(Read-QuestVenueMap $null $DeviceMap -Partial)
     . (Join-Path $PSScriptRoot 'check-quest-usb.ps1')
-    $report = Get-QuestUsbReport (Read-ExistingAdbInventory 5037) 0 $mappedSeats -RequireQuest3ModelHint:$RequireQuest3ModelHint
+    $report = Get-QuestUsbReport (Read-ExistingAdbInventory 5037) 0 $mappedSeats -MappedRoomId $RoomId -RequireQuest3ModelHint:$RequireQuest3ModelHint
     Write-QuestUsbReport $report -Summary:$SeatUsbSummary
     if ($report.mapped.allInDeviceState -ne $true) { exit 1 }
     if ($RequireQuest3ModelHint -and -not $report.mapped.modelCheck.allQuest3) { exit 1 }
