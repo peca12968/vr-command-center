@@ -118,6 +118,26 @@ class VenueReleaseTests(unittest.TestCase):
         self.assertEqual(repackaged['pairedGameFiles'], summary['pairedGameFiles'])
         self.assertNotEqual(repackaged['playerManifestSha256'], summary['playerManifestSha256'])
 
+    def test_controller_profile_receipts_match_the_player_target(self):
+        prefix = 'UnityEngine.XR.OpenXR.Features.Interactions.'
+        touch = [prefix + 'OculusTouchControllerProfile', prefix + 'MetaQuestTouchPlusControllerProfile']
+        vive = [prefix + 'HTCViveControllerProfile', 'VrCommand.Unity.ViveFocus3ControllerProfile']
+        windows = dict(self.source, gameVersion='0.50.13', enabledInteractionProfiles=touch + vive)
+        android = dict(windows, target='Android', enabledInteractionProfiles=touch)
+        win_id = release.identity(windows, 'StandaloneWindows64')
+        quest_id = release.identity(android, 'Android')
+        release.require_matching_identity(win_id, quest_id, 'Builds differ')
+        for declaration, target in ((windows, 'StandaloneWindows64'), (android, 'Android')):
+            for invalid in ([], touch[:1], None, declaration['enabledInteractionProfiles'] + touch, [42]):
+                with self.subTest(target=target, profiles=invalid), self.assertRaisesRegex(ValueError, 'interaction profiles'):
+                    release.identity(dict(declaration, enabledInteractionProfiles=invalid), target)
+        with self.assertRaisesRegex(ValueError, 'interaction profiles'):
+            release.identity(dict(android, enabledInteractionProfiles=touch + vive), 'Android')
+        with self.assertRaisesRegex(ValueError, 'gameVersion'):
+            release.require_matching_identity(win_id, dict(quest_id, gameVersion='0.50.12'), 'Builds differ')
+        with self.assertRaisesRegex(ValueError, 'gameVersion'):
+            release.require_matching_identity(win_id, release.identity(self.source, 'StandaloneWindows64'), 'Builds differ')
+
     def test_identical_packages_with_invalid_openxr_components_are_rejected(self):
         for relative, body, message in (
             ('Plugins/x86_64/openxr_loader.dll', b'MZ', 'Windows x64 OpenXR DLL'),
@@ -387,11 +407,26 @@ class VenueReleaseTests(unittest.TestCase):
                 self.assertEqual(result['signerSha256'], 'e' * 64)
                 self.assertTrue(result['androidManifest']['immersiveLauncher'])
                 self.assertEqual(result['nativeLibraries']['arm64ElfLibrariesVerified'], 7)
+                self.assertNotIn('buildEnabledInteractionProfiles', result)
             for field, value in [('signerSha256', 'f' * 64), ('signatureV2', 1), ('minSdk', 31),
                                  ('targetSdk', 34), ('applicationId', 'com.example.other')]:
                 with self.subTest(field=field), self.assertRaisesRegex(ValueError, f'Quest APK {field} differs'):
                     self.write(self.root, 'game.receipt.json', {**receipt, **meta, field: value})
                     release.verify_quest(apk, self.root, self.root, game)
+
+            touch = ['UnityEngine.XR.OpenXR.Features.Interactions.' + name for name in
+                     ('MetaQuestTouchPlusControllerProfile', 'OculusTouchControllerProfile')]
+            modern_meta = dict(meta, version='0.50.13', versionCode=78)
+            modern_receipt = dict(receipt, version=modern_meta['version'], versionCode=78)
+            with patch.object(release, 'quest_metadata', return_value=modern_meta):
+                self.write(self.root, 'game.receipt.json', modern_receipt)
+                with self.assertRaisesRegex(ValueError, 'OpenXR build receipts'):
+                    release.verify_quest(apk, self.root, self.root, game)
+                modern_receipt['source'] = dict(receipt['source'], gameVersion=modern_meta['version'],
+                                                enabledInteractionProfiles=touch)
+                self.write(self.root, 'game.receipt.json', modern_receipt)
+                result = release.verify_quest(apk, self.root, self.root, dict(game, gameVersion=modern_meta['version']))
+                self.assertEqual(result['buildEnabledInteractionProfiles'], touch)
 
             original_native_check = release.quest_native_libraries
 

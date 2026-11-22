@@ -292,19 +292,30 @@ namespace VrCommand.Unity.Editor
             var path = Path.GetFullPath(Path.Combine(Application.dataPath, "../../..", relativePath));
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var receipt = new PlayerBuildReceipt { target = target.ToString(), outputPath = path, unityVersion = Application.unityVersion,
+                gameVersion = PlayerSettings.bundleVersion,
                 sourceFingerprint = SourceFingerprint(),
                 sceneNetworkId = GlobalObjectId.GetGlobalObjectIdSlow(GameObject.Find("Scene Authority").GetComponent<NetworkObject>()).ToString(),
                 playerPrefabId = GlobalObjectId.GetGlobalObjectIdSlow(GameObject.Find("Network Manager").GetComponent<NetworkManager>().NetworkConfig.PlayerPrefab.GetComponent<NetworkObject>()).ToString() };
             var options = new BuildPlayerOptions { scenes = new[] { ScenePath }, locationPathName = path,
                 target = target, options = BuildOptions.Development };
-            var report = target == BuildTarget.StandaloneWindows64 ? BuildWindows(options) : BuildPipeline.BuildPlayer(options);
+            BuildReport report;
+            if (target == BuildTarget.StandaloneWindows64) report = BuildWindows(options, receipt);
+            else
+            {
+                receipt.enabledInteractionProfiles = EnabledInteractionProfiles(OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android));
+                report = BuildPipeline.BuildPlayer(options);
+            }
             if (report.summary.result != BuildResult.Succeeded) throw new BuildFailedException("VR Command player build failed.");
             receipt.completedAtUtc = DateTime.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
             receipt.totalBytes = (long)report.summary.totalSize;
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(path), "build-receipt.json"), JsonUtility.ToJson(receipt, true));
         }
 
-        private static BuildReport BuildWindows(BuildPlayerOptions options)
+        private static string[] EnabledInteractionProfiles(OpenXRSettings settings) =>
+            settings.GetFeatures().OfType<OpenXRInteractionFeature>().Where(feature => feature.enabled)
+                .Select(feature => feature.GetType().FullName).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+
+        private static BuildReport BuildWindows(BuildPlayerOptions options, PlayerBuildReceipt receipt)
         {
             var settings = OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Standalone);
             var original = settings.GetFeatures();
@@ -320,6 +331,7 @@ namespace VrCommand.Unity.Editor
             try
             {
                 SetOpenXRFeatureReferences(settings, windowsFeatures);
+                receipt.enabledInteractionProfiles = EnabledInteractionProfiles(settings);
                 var report = BuildPipeline.BuildPlayer(options);
                 if (report.summary.result == BuildResult.Succeeded)
                 {
@@ -369,6 +381,8 @@ namespace VrCommand.Unity.Editor
             public int venueStreamBatchVersion = 1;
             public int trackedVrSourceVersion = 1;
             public string target, outputPath, completedAtUtc, unityVersion, sourceFingerprint, sceneNetworkId, playerPrefabId;
+            public string gameVersion;
+            public string[] enabledInteractionProfiles;
             public long totalBytes;
         }
 

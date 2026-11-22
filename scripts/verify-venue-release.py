@@ -61,11 +61,28 @@ def identity(receipt, target):
             and re.fullmatch(HASH, values['sourceFingerprint'])
             and all(values[key].startswith('GlobalObjectId_V1-') for key in ('sceneNetworkId', 'playerPrefabId')),
             f'Missing {target} source or network identity')
+    if 'gameVersion' in receipt or 'enabledInteractionProfiles' in receipt:
+        version = receipt.get('gameVersion')
+        require(isinstance(version, str) and re.fullmatch(r'\d+\.\d+\.\d+', version),
+                f'Missing {target} game version in the OpenXR build receipt')
+        prefix = 'UnityEngine.XR.OpenXR.Features.Interactions.'
+        required = {prefix + 'OculusTouchControllerProfile', prefix + 'MetaQuestTouchPlusControllerProfile'}
+        vive = 'VrCommand.Unity.ViveFocus3ControllerProfile'
+        if target == 'StandaloneWindows64':
+            required.update([prefix + 'HTCViveControllerProfile', vive])
+        profiles = receipt.get('enabledInteractionProfiles')
+        require(isinstance(profiles, list) and all(isinstance(item, str) and item for item in profiles)
+                and len(set(profiles)) == len(profiles) and required.issubset(profiles)
+                and (target != 'Android' or vive not in profiles),
+                f'Invalid {target} enabled OpenXR interaction profiles in build receipt')
+        values['gameVersion'] = version
     return values
 
 
 def require_matching_identity(expected, actual, message):
     different = [field for field in IDENTITY if expected[field] != actual[field]]
+    if expected.get('gameVersion') != actual.get('gameVersion'):
+        different.append('gameVersion')
     require(not different, f'{message}: {", ".join(different)}')
 
 
@@ -154,6 +171,8 @@ def verify_windows(control, server, player):
             == {row['path'] for row in player_manifest['files']} | {'player-package.json'},
             'Windows player package contains unlisted files')
     openxr = windows_openxr(player, paired)
+    if 'enabledInteractionProfiles' in player_build:
+        openxr['buildEnabledInteractionProfiles'] = player_build['enabledInteractionProfiles']
     require(digest(manifest_path) == player_manifest_hash, 'Windows player manifest changed during verification')
     require(digest(server_manifest_path) == server_manifest_hash, 'Windows server manifest changed during verification')
     require(digest(control_path) == control_hash, 'Windows control manifest changed during verification')
@@ -335,6 +354,9 @@ def verify_quest(apk, sdk, jdk, game):
     meta = quest_metadata(badging, run(java, '-jar', signer, 'verify', '--verbose', '--print-certs', apk))
     require(meta['version'] == receipt.get('version') and meta['versionCode'] == receipt.get('versionCode')
             and meta['architecture'] == receipt.get('architecture'), 'Quest APK version or architecture differs from the release receipt')
+    if meta['versionCode'] >= 78 or 'gameVersion' in game:
+        require(game.get('gameVersion') == meta['version'], 'Quest APK game version differs from the OpenXR build receipts')
+        meta['buildEnabledInteractionProfiles'] = receipt['source']['enabledInteractionProfiles']
     for field in ('applicationId', 'minSdk', 'targetSdk', 'signatureV2', 'signerSha256'):
         if field in receipt:
             require(type(receipt[field]) is type(meta[field]) and receipt[field] == meta[field],
