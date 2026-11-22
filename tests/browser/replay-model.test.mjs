@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { validateRecording, frameAtTime } from '../../src/VrCommand.Api/wwwroot/console/replay-model.js';
 const sample = JSON.parse(await readFile(new URL('../../src/VrCommand.Api/wwwroot/console/examples/simulation.json', import.meta.url), 'utf8'));
@@ -14,6 +15,25 @@ test('actual geometric recording reconstructs final and intermediate statistics'
   assert.equal(recording.frameStatistics[firstShot][0].health, 100);
   assert.equal(recording.frameStatistics.at(-1)[0].accuracyPercent, 66.67);
   assert.equal(recording.frameStatistics.at(-1)[0].health, 80);
+});
+test('replay accepts the midpoint rounded by the score service and rejects the adjacent hundredth', () => {
+  const data = structuredClone(sample);
+  const lastFrame = data.frames.at(-1);
+  const score = data.statistics.players[0];
+  const originalMiss = data.events.find(event => event.kind === 'ShotFired' && event.hit === 'Cover');
+  const extraShots = 64 - score.ammoUsed;
+  for (let i = 0; i < extraShots; i++) {
+    lastFrame.tick += 4;
+    data.events.push({ ...originalMiss, sequence: data.events.length + 1, tick: lastFrame.tick,
+      eventId: randomUUID(), shotId: randomUUID() });
+  }
+  lastFrame.throughSequence = data.events.length;
+  lastFrame.players[0].reserve -= extraShots;
+  score.ammoUsed = 64;
+  score.accuracyPercent = 3.12;
+  assert.equal(validateRecording(data).frameStatistics.at(-1)[0].accuracyPercent, 3.12);
+  score.accuracyPercent = 3.13;
+  assert.throws(() => validateRecording(data), /結束統計/);
 });
 test('time lookup selects the final state for equal ticks and clamps to the last frame', () => {
   const expected = sample.frames.findLastIndex(frame => frame.tick === 4);

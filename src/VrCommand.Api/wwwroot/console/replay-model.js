@@ -11,6 +11,15 @@ function unit(value) { return vector(value, 1.01) && Math.abs(Math.hypot(value.x
 function rotation(value) { return value && [value.x,value.y,value.z,value.w].every(Number.isFinite) && Math.abs(value.x*value.x+value.y*value.y+value.z*value.z+value.w*value.w-1)<.1; }
 function roomPosition(value, room) { return vector(value) && Math.abs(value.x - (room - 3) * 14) <= 6.01 && Math.abs(value.z) <= 6.01; }
 
+function accuracyPercent(hits, shots) {
+  if (shots === 0) return 0;
+  const hundredths = 10000 * hits / shots;
+  const lower = Math.floor(hundredths);
+  // PlayerStatistics uses decimal.Round with midpoint ties going to the even hundredth.
+  if (hundredths - lower === 0.5 && lower % 2 === 0) return lower / 100;
+  return Math.round(hundredths) / 100;
+}
+
 // Validate snapshots against their event boundary. Playback never reruns AI or guesses missing damage.
 export function validateRecording(data) {
   need(data && data.schemaVersion === 2 && data.rulesVersion === '0.8.0', '需要 schema 2／rules 0.8.0，舊除錯檔請重新產生。');
@@ -135,7 +144,7 @@ export function validateRecording(data) {
     if(data.enemyFireVersion===1)for(const enemy of frame.enemies){const shot=enemyLastFire.get(enemy.id),same=(a,b)=>['x','y','z'].every(k=>a[k]===b[k]);
       need(enemy.fireSequence===(shot?.sequence??0)&&enemy.fireTickPlusOne===(shot?shot.tick+1:0)&&(!shot||same(enemy.fireOrigin,shot.origin)&&same(enemy.fireDirection,shot.direction)),'敵軍射擊狀態與保存事件不一致。');}
     for (const enemy of frame.enemies) need(enemy.health === Math.max(0, 100 - (enemyDamage.get(enemy.id) || 0)), '敵軍血量與事件不一致。');
-    frameStatistics.push([...metrics.values()].map(metric => ({ ...metric, accuracyPercent: metric.ammoUsed ? Math.round(10000 * metric.shotsHit / metric.ammoUsed) / 100 : 0 })));
+    frameStatistics.push([...metrics.values()].map(metric => ({ ...metric, accuracyPercent: accuracyPercent(metric.shotsHit, metric.ammoUsed) })));
   }
   for (const computed of frameStatistics.at(-1)) {
     const stored = players.get(computed.playerId);
