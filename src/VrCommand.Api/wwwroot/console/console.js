@@ -984,6 +984,10 @@ function applyPermissions() {
     $(id).disabled = locked || !master() || !checkedTemplate;
   $('compare-version').disabled = locked || !state.history || !$('mission-version').value;
   $('launch-compared-version').disabled = locked || !comparedVersion;
+  for (const id of ['use-version-environment', 'use-version-layout']) {
+    $(id).hidden = !master();
+    $(id).disabled = locked || !comparedVersion || !master();
+  }
   $('restore-compared-version').hidden = !master();
   $('restore-compared-version').disabled = locked || !master() || !restoreParent();
   $('more-versions').disabled = locked || !state.history?.nextBefore;
@@ -2787,20 +2791,20 @@ function useMissionTemplate() {
   clearMissionTemplate(); renderProps(); renderHistory(); draftStatus(); applyPermissions();
   notify('已載入範本。核對場地及任務內容後，可儲存為新任務。');
 }
-function useTemplateEnvironment() {
-  if (!editable() || !checkedTemplate) return;
-  const next = checkedTemplate.environment, current = environment('draft');
+function useDraftEnvironment(definition, source) {
+  if (!editable() || !definition) return;
+  const next = definition.environment, current = environment('draft');
   if (['mode', 'weather', 'timeOfDay', 'lightning'].every(key => next[key] === current[key])) {
     notify('目前草稿已使用相同環境。'); return;
   }
   if (current.mode !== next.mode) { clearPropCopies(); propMove.clearPreview(); }
   setEnvironment('draft', next);
   dirtyDraft();
-  notify('已將範本的模式、天氣、日夜與閃電套用到目前草稿。');
+  notify(`已將${source}的模式、天氣、日夜與閃電套用到目前草稿。`);
 }
-function useTemplateLayout() {
-  if (!editable() || !checkedTemplate) return;
-  const props = checkedTemplate.props;
+function useDraftLayout(definition, source) {
+  if (!editable() || !definition) return;
+  const props = definition.props;
   if (props.length === state.props.length && props.every((prop, i) => matchesMissionProp(prop, state.props[i], matchesSavedCoordinate))) {
     notify('目前草稿已使用相同物件配置。'); return;
   }
@@ -2809,7 +2813,7 @@ function useTemplateLayout() {
     state.props = structuredClone(props);
     state.prop = props.length ? 0 : -1;
   });
-  notify(`已套用範本的 ${props.length} 件物件，可用「復原」回到原配置。`);
+  notify(`已套用${source}的 ${props.length} 件物件，可用「復原」回到原配置。`);
 }
 function draftDefinition() {
   const name = $('draft-name').value, briefing = $('draft-briefing').value;
@@ -3302,8 +3306,8 @@ $('check-mission-template').addEventListener('click', () => {
   run(() => checkMissionTemplate(file, epoch));
 });
 $('use-mission-template').addEventListener('click', useMissionTemplate);
-$('use-template-environment').addEventListener('click', useTemplateEnvironment);
-$('use-template-layout').addEventListener('click', useTemplateLayout);
+$('use-template-environment').addEventListener('click', () => useDraftEnvironment(checkedTemplate, '範本'));
+$('use-template-layout').addEventListener('click', () => useDraftLayout(checkedTemplate, '範本'));
 $('template-comparison').addEventListener('toggle', () => {
   if (!$('template-comparison').open || !checkedTemplate || !master()) return;
   const rows = missionDifferenceRows(checkedTemplate, draftDefinition());
@@ -3368,6 +3372,15 @@ function pinLaunchVersion(revision) {
 }
 $('launch-version').addEventListener('click', () => pinLaunchVersion(state.draftBase));
 $('launch-compared-version').addEventListener('click', () => pinLaunchVersion(comparedVersion));
+for (const [id, apply] of [['use-version-environment', useDraftEnvironment], ['use-version-layout', useDraftLayout]]) {
+  $(id).addEventListener('click', () => {
+    const source = comparedVersion;
+    if (!editable() || !source || source.mission.id !== $('mission-version').value) return;
+    apply(source.mission.definition, `第 ${source.number} 版`);
+    renderMissionComparison(source);
+    applyPermissions();
+  });
+}
 $('restore-compared-version').addEventListener('click', () => {
   const parent = restoreParent(), source = comparedVersion;
   if (!master() || state.busy || state.pending || !parent) return;

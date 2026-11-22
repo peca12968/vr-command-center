@@ -118,5 +118,52 @@ module.exports = async ({ context, api, tokens, base }) => {
     await target.locator('#undo-prop').click();
     assert.equal(await target.locator('#prop-x').inputValue(), '1.375');
     assert.equal((await api('/missions/' + saved.id + '/history')).headId, head.headId);
+    // Reuse only the environment and the layout of version 1 in the version 2 draft.
+    const briefing = '保留本次編輯的內容';
+    await target.locator('#draft-briefing').fill(briefing);
+    await target.locator('#mission-version').selectOption(saved.id);
+    await target.locator('#compare-version').click();
+    const comparison = target.locator('#mission-comparison');
+    await comparison.locator('#mission-comparison-summary').filter({ hasText: '第 1 版' }).waitFor();
+    await comparison.locator('#use-version-environment').click();
+    assert.equal(await target.locator('#draft-mode').inputValue(), saved.definition.environment.mode);
+    assert.equal(await target.locator('#prop-x').inputValue(), '1.375');
+    assert.ok(!(await comparison.locator('tbody th').allTextContents()).includes('環境模式'));
+    await comparison.locator('#use-version-layout').click();
+    assert.equal(await target.locator('#prop-x').inputValue(), '1');
+    assert.deepEqual(await comparison.locator('tbody th').allTextContents(), ['任務內容', '任務時間']);
+    assert.equal(await target.locator('#draft-duration').inputValue(), '360');
+    await target.locator('#undo-prop').click();
+    assert.ok(await comparison.isHidden());
+    assert.equal(await target.locator('#prop-x').inputValue(), '1.375');
+    assert.equal(await target.locator('#draft-mode').inputValue(), saved.definition.environment.mode);
+    await target.locator('#redo-prop').click();
+    assert.equal((await api('/missions/' + saved.id + '/history')).headId, head.headId);
+    await target.locator('#save-revision').click();
+    await target.locator('#draft-status').filter({ hasText: '第 3 版' }).waitFor();
+    const third = await api('/missions/' + (await api('/missions/' + saved.id + '/history')).headId + '/version');
+    assert.equal(third.previousId, head.headId);
+    assert.deepEqual(third.mission.definition, { ...saved.definition, briefing, durationSeconds: 360 });
+    assert.deepEqual((await api('/missions/' + saved.id)).definition, saved.definition);
+    assert.deepEqual((await api('/missions/' + head.headId)).definition, revision.mission.definition);
+    await target.locator('#mission-version').selectOption(saved.id);
+    await target.locator('#compare-version').click();
+    await comparison.waitFor();
+    await target.locator('#mission-version').selectOption(head.headId);
+    assert.ok(await comparison.isHidden());
+    await target.locator('#logout').click();
+    await target.locator('#login-key').fill(tokens.Room1);
+    await target.locator('#login-form button').click();
+    await target.locator('#tab-missions').click();
+    await target.locator('#edit-mission').selectOption(third.mission.id);
+    await target.locator('#load-mission').click();
+    await target.locator('#draft-status').filter({ hasText: '第 3 版' }).waitFor();
+    await target.locator('#mission-version').selectOption(saved.id);
+    await target.locator('#compare-version').click();
+    await comparison.waitFor();
+    for (const id of ['use-version-environment', 'use-version-layout']) {
+      const button = comparison.locator('#' + id);
+      assert.ok(await button.isHidden() && await button.isDisabled());
+    }
   } finally { await Promise.all([source.close(), target.close()]); }
 };
