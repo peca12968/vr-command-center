@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using VrCommand.Core;
 using VrCommand.Persistence;
 
@@ -80,5 +81,45 @@ internal static class VenueRosterChecks
         check(sql.Load().Single().Length == 1, "Failed same-session SQLite batch keeps the prior history");
         sql.AppendBatch(entries[1..]);
         check(sql.Load().Single().Length == 3, "The same-session batch can be retried with consecutive history");
+
+        var changing = new SessionManager(sql);
+        var first = changing.Get(created.Id).Players.Single(p => p.Seat == 0);
+        var second = changing.Get(created.Id).Players.Single(p => p.Seat == 1);
+        changing.Leave(created.Id, first.Id, master);
+        using (var observer = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = sql.DatabasePath, Pooling = false }.ToString()))
+        {
+            observer.Open();
+            using var fault = observer.CreateCommand();
+            fault.CommandText = "CREATE TRIGGER fail_replacement BEFORE INSERT ON session_events WHEN NEW.sequence=6 BEGIN SELECT RAISE(ABORT,'test replacement failure'); END";
+            fault.ExecuteNonQuery();
+            Reject<SqliteException>(() => changing.ChangeHeadset(created.Id, second.Id, second.AdmissionId, HeadsetKind.ViveXr, controller, Guid.NewGuid()),
+                "Failure persisting the replacement admission is reported");
+            check(changing.Get(created.Id).Sequence == 4 && changing.Get(created.Id).Players.Single() == second
+                && new SessionManager(sql).Get(created.Id).Players.Single() == second,
+                "A failed headset change keeps the original admission in memory and after replay");
+            fault.CommandText = "DROP TRIGGER fail_replacement";
+            fault.ExecuteNonQuery();
+        }
+        var attempts = new[] { Guid.NewGuid(), Guid.NewGuid() }.AsParallel().Select(request =>
+        {
+            try { return changing.ChangeHeadset(created.Id, second.Id, second.AdmissionId, HeadsetKind.ViveXr, controller, request); }
+            catch (InvalidOperationException) { return null; }
+        }).ToArray();
+        var changed = attempts.OfType<HeadsetChangeReceipt>().Single();
+        check(changing.Get(created.Id).Players.Single() == changed.Player && changed.Player.Seat == 1
+            && changed.Player.Id == second.Id && changed.Player.Name == second.Name && changed.Player.AdmissionId != second.AdmissionId
+            && changing.Get(created.Id).Sequence == 6, "Competing headset changes replace exactly one admission and keep the original sparse seat");
+        var restarted = new SessionManager(sql);
+        var back = restarted.ChangeHeadset(created.Id, second.Id, changed.Player.AdmissionId, HeadsetKind.Quest3, controller, Guid.NewGuid());
+        check(restarted.ChangeHeadset(created.Id, second.Id, second.AdmissionId, HeadsetKind.ViveXr, controller, changed.RequestId) == changed
+            && restarted.Get(created.Id).Players.Single() == back.Player && restarted.Get(created.Id).Sequence == 8,
+            "A retry after restart and another change returns the original receipt and leaves the current headset alone");
+        Reject<InvalidOperationException>(() => restarted.Leave(created.Id, second.Id, controller, changed.RequestId, second.AdmissionId),
+            "Removing a player cannot reuse the headset-change request");
+        var mixed = restarted.Create(SessionMode.Independent, [2], mr, master);
+        var mixedPlayer = restarted.Join(mixed.Id, Guid.NewGuid(), "MR player", 2, HeadsetKind.Quest3, master).Players.Single();
+        Reject<InvalidOperationException>(() => restarted.ChangeHeadset(mixed.Id, mixedPlayer.Id, mixedPlayer.AdmissionId, HeadsetKind.ViveXr, master, Guid.NewGuid()),
+            "Quest-only mixed reality rejects the headset change and keeps the original admission");
+        check(restarted.Get(mixed.Id).Players.Single() == mixedPlayer, "Rejected MR headset change retains its exact roster entry");
     }
 }

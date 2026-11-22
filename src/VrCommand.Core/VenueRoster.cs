@@ -5,6 +5,7 @@ namespace VrCommand.Core;
 public sealed record VenueRosterSeat(Guid SessionId, Guid RequestId, Guid PlayerId, string Name, int RoomId,
     [property: JsonRequired] int Seat, [property: JsonRequired] HeadsetKind Headset);
 public sealed record VenueRosterAdmission(Guid SessionId, Guid RequestId, long AppliedAtSequence, Player Player);
+public sealed record HeadsetChangeReceipt(Guid SessionId, Guid RequestId, Guid PreviousAdmissionId, Player Player);
 public sealed record VenueRosterReceipt(VenueRosterAdmission[] Admissions, bool Duplicate);
 public sealed class VenueRosterSeatConflict(int roomId, int seat)
     : InvalidOperationException("The original preparing seat is unavailable.")
@@ -70,6 +71,49 @@ public sealed partial class SessionManager
                 RememberCommitted(history, entry, view, history.Combat, history.Authority);
             }
             return VenueRosterResult(entries, duplicate: false);
+        }
+    }
+
+    public HeadsetChangeReceipt ChangeHeadset(Guid sessionId, Guid playerId, Guid admissionId, HeadsetKind headset,
+        OperatorIdentity actor, Guid requestId)
+    {
+        ValidateRequestId(requestId);
+        if (admissionId == Guid.Empty || !Enum.IsDefined(headset)) throw new ArgumentException("Provide a valid admission and headset.");
+        lock (gate)
+        {
+            var history = Find(sessionId);
+            AccessPolicy.Read(actor, history.View.RoomIds);
+            var previous = Request(requestId, SessionEventKind.PlayerLeft, actor);
+            if (previous is not null)
+            {
+                var left = previous.Read<PlayerLeft>();
+                if (previous.SessionId != sessionId || left.PlayerId != playerId || left.ExpectedAdmissionId != admissionId || left.ReplacementHeadset != headset)
+                    throw new InvalidOperationException("Request ID already used with different content.");
+                var original = history.Events[checked((int)previous.Sequence)].Read<Player>();
+                AccessPolicy.Player(actor, history.View, original.RoomId);
+                return new(sessionId, requestId, admissionId, original);
+            }
+            var view = history.View;
+            var player = view.Players.SingleOrDefault(row => row.Id == playerId) ?? throw new KeyNotFoundException("Player does not exist.");
+            AccessPolicy.Player(actor, view, player.RoomId);
+            if (view.State != SessionState.Preparing || view.Environment.Mode != ExperienceMode.VR ||
+                player.AdmissionId != admissionId || player.Headset == headset)
+                throw new InvalidOperationException("Change the current admission to a different headset in a preparing VR session.");
+            if (eventStore is not IAtomicSessionEventStore store)
+                throw new InvalidOperationException("Changing headsets requires a transactional session store.");
+
+            // Preserve the existing admission history and ticket invalidation semantics in a single transaction.
+            var leftEvent = SessionEvent.Create(sessionId, view.Sequence + 1, SessionEventKind.PlayerLeft,
+                new PlayerLeft(playerId, player.RoomId, admissionId, admissionId, headset), actor, requestId);
+            var joinedEvent = SessionEvent.Create(sessionId, view.Sequence + 2, SessionEventKind.PlayerJoined, player with { Headset = headset }, actor);
+            var leftView = SessionProjection.Apply(view, leftEvent);
+            var joinedView = SessionProjection.Apply(leftView, joinedEvent);
+            var applyJoin = history.Combat.Prepare(leftView, joinedEvent);
+            store.AppendBatch([leftEvent, joinedEvent]);
+            RememberCommitted(history, leftEvent, leftView, history.Combat, history.Authority);
+            applyJoin();
+            RememberCommitted(Find(sessionId), joinedEvent, joinedView, history.Combat, history.Authority);
+            return new(sessionId, requestId, admissionId, joinedEvent.Read<Player>());
         }
     }
 

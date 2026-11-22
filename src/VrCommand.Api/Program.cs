@@ -552,6 +552,10 @@ app.MapPost("/api/sessions/{id:guid}/combat-stream/seal", (Guid id, SealCombatSt
     manager.SealStream(id, request, Actor(context)));
 app.MapPost("/api/sessions/{id:guid}/players", (Guid id, JoinPlayer request, SessionManager manager, HttpContext context) =>
     manager.Join(id, request.PlayerId, request.Name, request.RoomId, request.Headset, Actor(context), RequestId(context)));
+app.MapPost("/api/sessions/{id:guid}/players/{playerId:guid}/headset", (Guid id, Guid playerId, ChangePlayerHeadset request, SessionManager manager, HttpContext context) =>
+    manager.ChangeHeadset(id, playerId, AdmissionMatch(context) ?? throw new ArgumentException("If-Match-Admission is required."),
+        request.Headset ?? throw new ArgumentException("Headset is required."), Actor(context),
+        RequestId(context) ?? throw new ArgumentException("Idempotency-Key is required.")));
 app.MapPost("/api/venue/roster-admissions", (VenueRosterRequest request, SessionManager manager, HttpContext context) =>
 {
     context.Response.Headers.CacheControl = "no-store";
@@ -726,6 +730,7 @@ record CreateIndependentSet(Guid? MissionId, IndependentRoomMission[]? Rooms);
 record VenuePhaseRequest(ControlAction Action, VenuePhaseFence?[]? Targets, VenueClimate? Environment, VenueEnemyPolicy? EnemyPolicy,
     bool RequireFullTracking = false, bool RequireFullParticipation = false, int[]? RoomIds = null, int? PlayersPerRoom = null);
 record JoinPlayer(Guid PlayerId, string Name, int RoomId, HeadsetKind Headset);
+record ChangePlayerHeadset(HeadsetKind? Headset);
 record VenueRosterRequest(VenueRosterSeat[] Seats);
 record SeatTicketResponse(string Ticket, DateTimeOffset ExpiresAtUtc,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RoomAlignmentSha256,

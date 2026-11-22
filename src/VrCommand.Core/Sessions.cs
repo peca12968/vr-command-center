@@ -269,7 +269,7 @@ public sealed partial class SessionManager
             if (previous is not null)
             {
                 var left = previous.Read<PlayerLeft>();
-                if (previous.SessionId != sessionId || left.PlayerId != playerId || left.ExpectedAdmissionId != expectedAdmissionId)
+                if (previous.SessionId != sessionId || left.PlayerId != playerId || left.ExpectedAdmissionId != expectedAdmissionId || left.ReplacementHeadset.HasValue)
                     throw new InvalidOperationException("Request ID already used with different content.");
                 AccessPolicy.Player(actor, history.View, left.RoomId!.Value);
                 return;

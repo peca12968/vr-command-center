@@ -1024,9 +1024,9 @@ function applyPermissions() {
   $('refresh').disabled = !!state.pending;
   document.querySelectorAll('.room-card button:not([data-room-vr-resume])').forEach(button => { button.disabled = locked; });
   if (locked) document.querySelectorAll('[data-room-vr-resume]').forEach(button => { button.disabled = true; });
-  document.querySelectorAll('[data-player-action=remove]').forEach(button => {
+  document.querySelectorAll('[data-player-action=remove], [data-player-action=headset]').forEach(button => {
     const room = Number(button.dataset.playerRoom);
-    button.disabled = locked || ended || !ownsRoom(room);
+    button.disabled = locked || ended || !ownsRoom(room) || (button.dataset.playerAction === 'headset' && session?.state !== 'Preparing');
   });
   alignmentPins.update();
   seatDeployments.forEach(panel => panel.update());
@@ -2075,7 +2075,12 @@ function renderSession(statistics, events) {
     ? focused.querySelector('[data-admission]')?.dataset.admission : null;
   $('roster').replaceChildren(...session.players.map(player => {
     const actions = element('div', undefined, 'button-row');
-    for (const [kind, label, action, cls] of [['ticket', '下載連線檔', () => downloadTicket(player), 'secondary'], ['remove', '移除', () => removePlayer(player), 'danger']]) {
+    const options = [['ticket', '下載連線檔', () => downloadTicket(player), 'secondary'], ['remove', '移除', () => removePlayer(player), 'danger']];
+    if (session.state === 'Preparing' && session.environment.mode === 'VR' && ownsRoom(player.roomId) && beginHeadsetNames.has(player.headset)) {
+      const headset = player.headset === 'Quest3' ? 'ViveXr' : 'Quest3';
+      options.splice(1, 0, ['headset', `改用 ${beginHeadsetNames.get(headset)} 並換發入場資格`, () => changePlayerHeadset(player, headset), 'quiet']);
+    }
+    for (const [kind, label, action, cls] of options) {
       const button = element('button', label, cls + ' small'); button.type = 'button'; button.dataset.playerRoom = player.roomId;
       button.dataset.playerAction = kind;
       button.addEventListener('click', () => runSession(action)); actions.append(button);
@@ -2268,6 +2273,13 @@ async function sendPending() {
     const missionSave = pending.kind === 'mission-create' || pending.kind === 'mission-revise';
     const response = await api(pending.path, pending.method, pending.body, pending.requestId, pending.admissionId, missionSave ? 'mission-save' : 'json');
     if (state.pending !== pending) return;
+    if (pending.kind === 'headset') {
+      const original = pending.player, changed = response?.player;
+      if (response?.requestId !== pending.requestId || response.sessionId !== pending.sessionId ||
+          response.previousAdmissionId !== original.admissionId || changed?.id !== original.id || changed.name !== original.name ||
+          changed.roomId !== original.roomId || changed.seat !== original.seat || changed.headset !== pending.body.headset ||
+          !archiveId.test(changed.admissionId) || changed.admissionId === original.admissionId) throw new Error('Invalid headset change receipt');
+    }
     if (pending.kind === 'command' && pending.body.action === 'SetRoomAlignment' &&
         (response?.commandId !== pending.body.commandId || `/sessions/${response?.session?.id}/commands` !== pending.path
           || typeof response?.duplicate !== 'boolean' || response.appliedAtSequence !== pending.body.expectedSequence + 1
@@ -2408,6 +2420,10 @@ async function sendPending() {
       notify('管理端已接受繼續。請從房卡確認最新執行中姿態。');
       return;
     }
+    if (pending.kind === 'headset') {
+      notify('換機已確認，舊入場資格已失效。請從目前名冊下載新的連線檔。');
+      return;
+    }
     const action = pending.kind === 'command' ? pending.body.action : null;
     if (!liveSettingDrafts.environment?.edited || action === 'SetEnvironment') loadLiveSetting('environment');
     if (!liveSettingDrafts.enemies?.edited || action === 'SetEnemies') loadLiveSetting('enemies');
@@ -2433,6 +2449,12 @@ async function sendPending() {
 async function joinPlayer() {
   if (state.pending) return;
   state.pending = { kind: 'join', path: '/sessions/' + state.selected + '/players', method: 'POST', requestId: uuid(), body: { playerId: uuid(), name: $('player-name').value.trim(), roomId: Number($('player-room').value), headset: $('player-headset').value } };
+  await sendPending();
+}
+async function changePlayerHeadset(player, headset) {
+  if (state.pending || !player.admissionId || state.session?.state !== 'Preparing') return;
+  state.pending = { kind: 'headset', path: `/sessions/${state.selected}/players/${player.id}/headset`, method: 'POST',
+    sessionId: state.selected, requestId: uuid(), admissionId: player.admissionId, player, body: { headset } };
   await sendPending();
 }
 async function removePlayer(player) {

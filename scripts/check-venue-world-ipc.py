@@ -41,12 +41,14 @@ class Venue:
                         OperatorKeyFile=str(keys), ASPNETCORE_ENVIRONMENT='Production', VR_COMMAND_UNATTENDED='1')
 
     @contextmanager
-    def response(self, route, method='GET', body=None, role='Master', status=200, admission=None):
+    def response(self, route, method='GET', body=None, role='Master', status=200, admission=None, request_id=None):
         headers = {'Authorization': 'Bearer ' + self.tokens[role]}
         if admission:
             headers.update({'If-Match-Admission': admission, 'Idempotency-Key': str(uuid4())})
         if body is not None:
             headers.update({'Content-Type': 'application/json', 'Idempotency-Key': str(uuid4())})
+        if request_id:
+            headers['Idempotency-Key'] = request_id
         with closing(UnixHttpConnection(self.address)) as connection:
             connection.request(method, route, None if body is None else json.dumps(body), headers)
             with connection.getresponse() as response:
@@ -230,11 +232,21 @@ def replace_headset_before_start(venue, route, old, headset):
     session = venue.request(route)
     invitation = venue.request(player_route + '/join-ticket', method='POST', admission=old['admissionId'])
     check_ticket(venue, session, old, invitation['ticket'])
-    with venue.response(player_route, method='DELETE', admission=old['admissionId'], status=204):
+    request_id = str(uuid4())
+    operator = f"Room{old['roomId']}"
+    options = dict(method='POST', body={'headset': headset}, admission=old['admissionId'], request_id=request_id)
+    with venue.response(player_route + '/headset', role=f"Room{old['roomId'] % 5 + 1}", status=403, **options):
         pass
-    rejoined = venue.request(route + '/players', method='POST', body={
-        'playerId': old['id'], 'name': old['name'], 'roomId': old['roomId'], 'headset': headset})
+    receipt = venue.request(player_route + '/headset', role=operator, **options)
+    assert venue.request(player_route + '/headset', role=operator, **options) == receipt
+    with venue.response(player_route + '/headset', role=operator, status=409, **dict(options, request_id=str(uuid4()))):
+        pass
+    with venue.response(player_route, method='DELETE', role=operator, admission=old['admissionId'], request_id=request_id, status=409):
+        pass
+    rejoined = venue.request(route)
+    assert rejoined['sequence'] == session['sequence'] + 2
     current, = [p for p in rejoined['players'] if p['id'] == old['id']]
+    assert receipt == {'sessionId': session['id'], 'requestId': request_id, 'previousAdmissionId': old['admissionId'], 'player': current}
     assert current['admissionId'] != old['admissionId']
     assert (current['roomId'], current['seat'], current['headset']) == (old['roomId'], old['seat'], headset)
     with venue.response('/api/player-tickets/validate', method='POST', role='GameServer', status=403,
