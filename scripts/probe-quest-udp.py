@@ -4,10 +4,12 @@ import base64
 from datetime import datetime
 import ipaddress
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import uuid
+import windows_firewall
 
 from quest_adb import AdbTransportError, android_user_id, read_adb_transports, select_adb_transport
 
@@ -87,6 +89,7 @@ def android_report(output, args):
 
 def probe_target(adb, serial):
     command = [str(adb.resolve(strict=True))]
+    windows_firewall.require_silent_windows_launch(command[0])
     return select_adb_transport(command, read_adb_transports(command, 5), serial)
 
 
@@ -97,7 +100,9 @@ def run_probe(args, *, target=None):
     private_key = 'files/' + key_name
 
     def invoke(command, timeout=12, data=None):
+        windows_firewall.require_silent_windows_launch(adb[0])
         result = subprocess.run(adb + command, input=data, capture_output=True, timeout=timeout,
+                                env={**os.environ, 'VR_COMMAND_UNATTENDED': '1'} if os.name == 'nt' else None,
                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         if result.returncode:
             raise ValueError('ADB could not run the Quest probe. Check the selected device and installed probe APK.')
@@ -138,15 +143,12 @@ def main():
         parser.error('Use one explicit ADB serial and valid probe bounds.')
     if args.report.exists() or not args.report.parent.is_dir():
         parser.error('Choose a new report file in an existing directory.')
-    from windows_firewall import WindowsFirewallLaunchError, require_silent_windows_launch
-
     try:
-        require_silent_windows_launch(args.adb)
         report = run_probe(args)
         with args.report.open('x', encoding='utf-8', newline='\n') as destination:
             json.dump(report, destination, separators=(',', ':'))
             destination.write('\n')
-    except (AdbTransportError, WindowsFirewallLaunchError) as error:
+    except (AdbTransportError, windows_firewall.WindowsFirewallLaunchError) as error:
         parser.exit(1, f'{error}\n')
     except (OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt):
         parser.exit(1, 'Quest UDP probe could not save a valid report. Check the device, APK, probe key and output path.\n')

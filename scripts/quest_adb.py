@@ -1,6 +1,7 @@
 """Resolve authorized ADB aliases to their current transport IDs."""
 
 from collections import Counter
+import os
 import re
 import subprocess
 
@@ -22,6 +23,7 @@ def read_adb_transports(adb, timeout):
     try:
         result = subprocess.run([*adb, 'devices', '-l'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, timeout=min(5, timeout),
+                                env={**os.environ, 'VR_COMMAND_UNATTENDED': '1'} if os.name == 'nt' else None,
                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except subprocess.TimeoutExpired:
         raise AdbTransportError('Quest ADB transport inventory timed out') from None

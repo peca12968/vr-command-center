@@ -427,6 +427,26 @@ class QuestUdpVenuePlanTests(unittest.TestCase):
         self.network_plan.write_text(json.dumps(self.network), encoding='utf-8')
         return quest_venue.load_plan(self.device_map, self.network_plan)
 
+    def test_firewall_refusal_leaves_an_incomplete_linked_venue_receipt(self):
+        from windows_firewall import WindowsFirewallLaunchError
+        self.network['mode'] = 'Linked'
+        self.network['endpoints'] = [dict(roomIds=list(range(1, 6)), address='192.168.10.10', port=7777)]
+        mode, groups = self.plan()
+        output = self.root / 'stopped'
+        diagnostics = io.StringIO()
+        with patch.object(quest_venue.quest_udp, 'probe_target', side_effect=WindowsFirewallLaunchError('ADB startup skipped')) as target, \
+                patch.object(quest_venue.subprocess, 'Popen') as launch, redirect_stderr(diagnostics):
+            report = quest_venue.probe_venue([], Path('adb.exe'), mode, groups, output, 1, 900)
+        target.assert_called_once()
+        launch.assert_not_called()
+        self.assertIn('ADB startup skipped', diagnostics.getvalue())
+        self.assertTrue(report['interrupted'])
+        self.assertFalse(report['complete'])
+        self.assertEqual(report['verifiedSeats'], 0)
+        self.assertEqual([seat['stage'] for seat in report['groups'][0]['seats']],
+                         ['firewall-preflight'] + ['not-attempted'] * 24)
+        self.assertEqual(report, json.loads((output / 'preflight-report.json').read_bytes()))
+
     def test_list_retest_seats_reads_incomplete_venue_offline(self):
         self.plan()
         self.device_map.write_text(json.dumps({'version': 1, 'seats': self.devices['seats'][:1]}))
@@ -786,6 +806,8 @@ class QuestUdpVenuePlanTests(unittest.TestCase):
 
 class QuestUdpAdbTests(unittest.TestCase):
     def setUp(self):
+        # All ADB processes in this class are replaced by in-memory responses.
+        self.guard = self.enterContext(patch('windows_firewall.require_silent_windows_launch'))
         work = tempfile.TemporaryDirectory(prefix='quest-udp-adb-test-')
         self.addCleanup(work.cleanup)
         root = Path(work.name)
@@ -838,12 +860,30 @@ class QuestUdpAdbTests(unittest.TestCase):
                 quest_udp.run_probe(self.args)
         self.assertEqual([(phase, ['-t', '41']) for phase in ('transfer', 'instrument', 'cleanup')], phases)
 
+    def test_changed_firewall_policy_stops_probe_before_private_key_transfer(self):
+        from windows_firewall import WindowsFirewallLaunchError
+        refused = WindowsFirewallLaunchError('ADB startup skipped')
+        def check(executable):
+            self.assertEqual(Path(executable), self.args.adb.resolve())
+            if self.guard.call_count > 2:
+                raise refused
+        self.guard.side_effect = check
+        with patch.object(quest_udp.subprocess, 'run', side_effect=[self.inventory(), self.result(b'0')]) as calls:
+            with self.assertRaisesRegex(WindowsFirewallLaunchError, 'ADB startup skipped'):
+                quest_udp.run_probe(self.args)
+        self.assertEqual([call.args[0][1:] for call in calls.call_args_list],
+                         [['devices', '-l'], ['-t', '41', 'shell', 'am', 'get-current-user']])
+
     def test_adb_key_is_sent_only_on_private_stdin_and_cleaned(self):
         with patch.object(quest_udp.subprocess, 'run',
                           side_effect=[self.inventory(), self.result(b'10'), self.result(), self.result(self.output()),
                                        self.result(), self.result(b'10')]) as calls:
             self.assertEqual(self.report, quest_udp.run_probe(self.args))
         inventory, initial_user, transfer, probe, cleanup, final_user = calls.call_args_list
+        self.assertEqual(self.guard.call_count, 6)
+        if os.name == 'nt':
+            for call in calls.call_args_list:
+                self.assertEqual(call.kwargs['env']['VR_COMMAND_UNATTENDED'], '1')
         self.assertEqual(initial_user.args[0], final_user.args[0])
         self.assertEqual(['-t', '41', 'shell', 'am', 'get-current-user'], initial_user.args[0][1:])
         self.assertIn('run-as ' + quest_udp.PACKAGE + ' --user 10 ', transfer.args[0][-1])
@@ -860,6 +900,17 @@ class QuestUdpAdbTests(unittest.TestCase):
         self.assertRegex(key_path, r'\Afiles/udp-[0-9a-f]{32}\.key\Z')
         self.assertIn(key_path, transfer.args[0][-1])
         self.assertIn(Path(key_path).name, probe.args[0])
+
+    def test_refused_cleanup_after_android_reply_never_publishes_a_success(self):
+        from windows_firewall import WindowsFirewallLaunchError
+        self.guard.side_effect = [None, None, None, None, WindowsFirewallLaunchError('Cleanup startup skipped')]
+        with patch.object(quest_udp.subprocess, 'run', side_effect=[
+            self.inventory(), self.result(b'0'), self.result(), self.result(self.output())
+        ]) as calls:
+            with self.assertRaisesRegex(WindowsFirewallLaunchError, 'Cleanup startup skipped'):
+                quest_udp.run_probe(self.args)
+        self.assertEqual(calls.call_count, 4)
+        self.assertIn('instrument', calls.call_args.args[0])
 
     def test_bad_report_is_rejected_and_private_file_is_cleaned(self):
         self.report['peerAddress'] = '127.0.0.3'

@@ -104,6 +104,8 @@ dotnet .\VRCommand-HardwareSimulator\VrCommand.HardwareSimulator.dll `
 
 ### 補測 Quest 3 的 Wi-Fi 連線
 
+Windows 版頭盔網路預檢每次啟動 ADB 前都會查核防火牆。批次途中若查核未通過，程式會保存本次進度。報告中的 `firewall-preflight` 表示該席停在啟動查核，`not-attempted` 表示中斷時尚未開始該席。即使頭盔已回傳封包測量，仍須完成收尾才會將該席列為成功。
+
 若發行報告有 `questUdpProbe`，這份場館包包含頭盔端網路診斷 APK。沿用上一節包外的工作目錄、`$tools` 和 `$plan`。在 `device-map.json` 填寫接到這台電腦的頭盔，例如 `{"version":1,"seats":[{"roomId":5,"seat":5,"serial":"實際裝置序號"}]}`。
 
 先查有哪些 Quest 席位需要重測。這一步只讀資料，頭盔可保持關機。`pendingQuestSeats` 列出此對照表內的房號與席號，`pendingOtherSeats` 是其他仍缺資料的席位數。

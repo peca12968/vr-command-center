@@ -264,6 +264,8 @@ def reuse_seat(row, previous_directory, directory, group, device, count, timeout
 
 
 def probe_venue(shell, adb, mode, groups, directory, count, timeout_ms, retry_report=None, *, launcher=None):
+    from windows_firewall import WindowsFirewallLaunchError
+
     plan_hash = plan_digest(mode, groups)
     launch_sessions = {tuple(group['roomIds']): group['launchSession'] for group in groups if 'launchSession' in group}
     previous = read_retry(retry_report, mode, groups, plan_hash, launch_sessions, count, timeout_ms, launcher) if retry_report else {}
@@ -290,6 +292,11 @@ def probe_venue(shell, adb, mode, groups, directory, count, timeout_ms, retry_re
                         seat = retained
                     elif not stopped.is_set() and time.monotonic() < deadline:
                         seat = probe_seat(shell, adb, directory, group, device, count, timeout_ms)
+                except WindowsFirewallLaunchError as error:
+                    stopped.set()
+                    seat['stage'] = 'firewall-preflight'
+                    with diagnostics:
+                        print(str(error), file=sys.stderr, flush=True)
                 except KeyboardInterrupt:
                     stopped.set()
                     seat['stage'] = 'interrupted'
