@@ -65,8 +65,19 @@ async function checkSparsePlayback(browser, url) {
     await page.clock.runFor(4);
     await toggle();
     assert.equal(await control('time').innerText(), '片段 3.262 / 5.00 秒');
+    await page.getByText('觀看書籤', { exact: true }).click();
+    const downloading = page.waitForEvent('download');
+    await control('save-bookmark').click();
+    const mark = await readFile(await (await downloading).path());
+    await control('back').click();
+    await control('bookmark-file').setInputFiles({ name: 'paused.json', mimeType: 'application/json', buffer: mark });
+    await control('bookmark-status').filter({ hasText: '已回到書籤的第 11 格' }).waitFor();
+    assert.equal(await control('time').innerText(), '片段 3.262 / 5.00 秒');
     await toggle();
-    await page.clock.fastForward(4000);
+    await page.clock.fastForward(3400);
+    assert.equal(await control('time').innerText(), '片段 4.962 / 5.00 秒');
+    assert.match(await control('frame').innerText(), /第 11 格/);
+    await page.clock.fastForward(80);
     assert.equal(await control('play').innerText(), '播放');
     assert.equal(await control('time').innerText(), '片段 5.00 / 5.00 秒');
     assert.match(await control('frame').innerText(), /第 12 格/);
@@ -104,28 +115,37 @@ async function checkBookmarks(browser, url) {
   try {
     await open();
     await field('room').selectOption('5');
-    await field('next').click();
+    await field('seconds').fill('0.325');
+    await field('seek').locator('button').click();
     await page.locator('#replay-canvas').press('ArrowRight');
     const freeView = await camera();
     await save();
     const saved = JSON.parse(await readFile(path, 'utf8'));
     assert.equal(saved.frame, 11);
+    assert.equal(saved.elapsedMilliseconds, clip.packets[0].elapsedMilliseconds + 325);
     await page.close();
     await open();
     assert.notEqual(await camera(), freeView);
     await restore(path, '已回到書籤的第 11 格');
     assert.equal(await camera(), freeView);
     assert.equal(await field('room').inputValue(), '5');
+    assert.match(await field('time').innerText(), /片段 0\.325 /);
     for (const [change, text] of [
       [{ streamId: clip.header.sessionId }, '相同錄製'], [{ scopeRoom: 5 }, '房間範圍'],
       [{ frame: 13 }, '第 10–12 格'], [{ player: clip.packets[0].frame.players[0].id }, '跟隨玩家'],
-      [{ camera: { ...saved.camera, radius: -1 } }, '鏡頭資料無效']
+      [{ camera: { ...saved.camera, radius: -1 } }, '鏡頭資料無效'],
+      [{ elapsedMilliseconds: null }, '書籤時間'],
+      [{ elapsedMilliseconds: clip.packets[2].elapsedMilliseconds }, '書籤時間']
     ]) {
       await restore(jsonFile({ ...saved, ...change }), text);
       assert.equal(await camera(), freeView);
       assert.match(await field('frame').innerText(), /第 11 格/);
+      assert.match(await field('time').innerText(), /片段 0\.325 /);
       assert.equal(await field('room').inputValue(), '5');
     }
+    const { elapsedMilliseconds, ...legacy } = saved;
+    await restore(jsonFile(legacy), '已回到書籤的第 11 格');
+    await page.waitForFunction(() => document.querySelector('#player-replay-time').textContent.includes('片段 0.20 '));
     await field('follow').selectOption(player.id);
     await save();
     const followedView = await camera();
@@ -136,9 +156,23 @@ async function checkBookmarks(browser, url) {
     assert.equal(await field('follow').inputValue(), player.id);
     assert.equal(await camera(), followedView);
     assert.equal(await field('play').innerText(), '播放');
+    const tail = { ...clip, startFrame: 11, packets: clip.packets.slice(1) };
+    await field('file').setInputFiles(jsonFile(tail));
+    await field('message').filter({ hasText: '已載入 2 格' }).waitFor();
+    await restore(jsonFile(saved), '已回到書籤的第 11 格');
+    assert.match(await field('time').innerText(), /片段 0\.125 /);
+    // Two manually selected frames can legitimately begin at the same millisecond.
+    const sameTime = structuredClone(clip);
+    sameTime.packets[1].elapsedMilliseconds = sameTime.packets[0].elapsedMilliseconds;
+    await field('file').setInputFiles(jsonFile(sameTime));
+    await field('message').filter({ hasText: '已載入 3 格' }).waitFor();
+    await restore(jsonFile({ ...saved, frame: 10, elapsedMilliseconds: sameTime.packets[0].elapsedMilliseconds }), '已回到書籤的第 10 格');
+    assert.match(await field('time').innerText(), /片段 0\.00 /);
+    await restore(jsonFile({ ...saved, frame: 12, elapsedMilliseconds: clip.packets[2].elapsedMilliseconds + 1 }), '書籤時間');
+    assert.match(await field('frame').innerText(), /第 10 格/);
     assert.deepEqual(errors, []);
     assert.deepEqual(network, []);
-    console.log('PASS: local bookmark download and restore across browser contexts, free camera and player follow, five invalid bookmarks preserve view');
+    console.log('PASS: bookmark restores its recorded millisecond, room, free camera and player follow; legacy marks seek to frame start and invalid marks preserve view');
   } finally {
     await page?.close();
     await rm(directory, { recursive: true, force: true });
@@ -342,6 +376,15 @@ async function checkOfflineWeatherAudio(browser, url) {
     await control('room').selectOption('5');
     await control('sound').click();
     await control('sound').filter({ hasText: '音效：開啟' }).waitFor();
+    await page.getByText('觀看書籤', { exact: true }).click();
+    const bookmarkDownload = page.waitForEvent('download');
+    await control('save-bookmark').click();
+    const bookmark = await bookmarkDownload;
+    await control('room').selectOption('4');
+    await control('bookmark-file').setInputFiles({ name: 'room5.json', mimeType: 'application/json',
+      buffer: await readFile(await bookmark.path()) });
+    await control('bookmark-status').filter({ hasText: '已回到書籤的第 10 格' }).waitFor();
+    assert.equal(await control('room').inputValue(), '5');
     await control('play').evaluate(b => b.click());
     await page.clock.fastForward(510);
     const observation = await page.locator('#replay-canvas').evaluate(c => ({

@@ -374,7 +374,7 @@ $('save-bookmark').addEventListener('click', () => {
   const { sessionId, streamId, roomIds } = replay.header;
   const frame = replay.packets[index].sequence;
   const bookmark = { bookmarkVersion: 1, sessionId, streamId, roomIds, scopeRoom: replay.roomId ?? null,
-    frame, room: room.value, player: follow.value, camera: scene.view() };
+    frame, elapsedMilliseconds: Math.floor(cursor), room: room.value, player: follow.value, camera: scene.view() };
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([JSON.stringify(bookmark)], { type: 'application/json' }));
   link.download = `回放書籤-${sessionId}-${frame}.json`;
@@ -402,6 +402,14 @@ $('bookmark-file').addEventListener('change', async event => {
       throw new Error('請開啟與書籤相同錄製及房間範圍的回放檔。');
     if (mark.frame < replay.startFrame || mark.frame > replay.endFrame)
       throw new Error(`書籤在第 ${mark.frame} 格，目前檔案為第 ${replay.startFrame}–${replay.endFrame} 格。請開啟包含書籤畫格的分冊。`);
+    const position = mark.frame - replay.startFrame;
+    const frameStart = replay.packets[position].elapsedMilliseconds;
+    const nextStart = replay.packets[position + 1]?.elapsedMilliseconds;
+    const elapsed = Object.hasOwn(mark, 'elapsedMilliseconds') ? mark.elapsedMilliseconds : frameStart;
+    // A manually selected frame can share its timestamp with the following frame.
+    if (!Number.isSafeInteger(elapsed) || elapsed < frameStart ||
+        (elapsed !== frameStart && (nextStart === undefined || elapsed >= nextStart)))
+      throw new Error('書籤時間不在目前檔案的指定畫格內。');
     if (![...room.options].some(option => option.value === mark.room) ||
         (mark.player !== '' && !replayPlayers.some(p => p.id === mark.player && (mark.room === 'all' || p.roomId === Number(mark.room)))))
       throw new Error('書籤的房間或跟隨玩家不在這份回放中。');
@@ -413,11 +421,12 @@ $('bookmark-file').addEventListener('change', async event => {
       throw new Error('書籤的鏡頭資料無效。');
     pause();
     room.value = mark.room;
+    scene.setAudioRoom(room.value);
     scene.select('');
     showFollowOptions(mark.player);
     scene.restoreView(camera);
     updateRoomEvents();
-    show(mark.frame - replay.startFrame);
+    show(position, false, elapsed);
     status.textContent = `已回到書籤的第 ${mark.frame} 格。`;
   } catch (error) {
     if (request === bookmarkRead && generation === epoch && recording === replay)
