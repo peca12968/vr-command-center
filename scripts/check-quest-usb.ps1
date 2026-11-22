@@ -61,7 +61,7 @@ function Read-ExistingAdbInventory([int]$Port) {
     finally { $client.Dispose() }
 }
 
-function Get-QuestUsbReport($Inventory, [int]$Expected, $MappedSeats) {
+function Get-QuestUsbReport($Inventory, [int]$Expected, $MappedSeats, [switch]$RequireQuest3ModelHint) {
     $usb = [ordered]@{
         observed = $false; metaUsbNodes = 0; portableMediaInterfaces = 0
         adbInterfaces = 0; adbInterfacesWithProblems = 0; unknownInterfaceDescriptors = 0; unknownAdbDriverStates = 0
@@ -212,6 +212,17 @@ function Get-QuestUsbReport($Inventory, [int]$Expected, $MappedSeats) {
         })
         $ready = @($seats | Where-Object state -EQ 'device').Count
         $report.mapped = [ordered]@{ seats = $seats; connected = $ready; allInDeviceState = $ready -eq $seats.Count }
+        if ($RequireQuest3ModelHint) {
+            $quest3 = @($seats | Where-Object { $_.modelHint -ceq 'quest-3' }).Count
+            $other = @($seats | Where-Object { $_.modelHint -ceq 'other-model' }).Count
+            $report.mapped.modelCheck = [ordered]@{
+                quest3 = $quest3
+                otherModel = $other
+                unknownModel = $ready - $quest3 - $other
+                unconnected = $seats.Count - $ready
+                allQuest3 = $quest3 -eq $seats.Count
+            }
+        }
     }
     return $report
 }
@@ -282,6 +293,10 @@ function Write-QuestUsbReport($Report, [switch]$Summary) {
             "第 $($row.roomId) 房第 $($row.seat) 席：$($seatLabels[$row.state])$detail$problemText$modelText"
         }
         "指定的 $($report.mapped.seats.Count) 席中，已確認 USB 偵錯連線 $($report.mapped.connected) 席。"
+        if ($report.mapped.modelCheck) {
+            $check = $report.mapped.modelCheck
+            "指定席位的 ADB 型號提示符合 Quest 3 的有 $($check.quest3) 席，其他型號 $($check.otherModel) 席、型號未確認 $($check.unknownModel) 席、未連線 $($check.unconnected) 席。"
+        }
     }
     if ($report.group) {
         $g = $report.group

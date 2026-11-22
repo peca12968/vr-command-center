@@ -332,6 +332,54 @@ Write-QuestUsbReport $report -Summary
                                       'ambiguous-usb', 'not-usb-serial', last])
             self.assertFalse(report['mapped']['allInDeviceState'])
 
+    def test_model_requirement_at_deployment_entry_uses_only_mapped_seats(self):
+        seats = [dict(roomId=r, seat=s, serial=f'fixture-serial{r}{s}') for r in range(1, 6) for s in range(1, 6)]
+        ids = [row['serial'] for row in seats] + ['fixture-serial-spare']
+        nodes = [node(USB_ROOT.replace('fixture-serial', serial), [ADB_DESCRIPTOR]) for serial in ids]
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            for name in ('deploy-quest.ps1', 'quest-adb-process.ps1'):
+                shutil.copyfile(SCRIPT.with_name(name), folder / name)
+            # Run the normal deployment entry with only the incoming device inventories replaced.
+            (folder / SCRIPT.name).write_text(
+                '. $env:VR_QUEST_USB_SCRIPT\nfunction Read-ExistingAdbInventory([int]$Port) {\n'
+                '    ($env:VR_QUEST_USB_FIXTURE | ConvertFrom-Json -AsHashtable).inventory\n}\n', encoding='utf-8')
+            device_map = folder / 'seats.json'
+            device_map.write_text(json.dumps(dict(version=1, seats=seats)), encoding='utf-8')
+            for strict, last_model, last_state, expected_exit in [
+                (True, 'quest-3', 'device', 0), (True, 'other-model', 'device', 1),
+                (True, None, 'device', 1), (True, 'quest-3', 'offline', 1), (False, 'other-model', 'device', 0),
+            ]:
+                with self.subTest(strict=strict, model=last_model, state=last_state):
+                    states = dict.fromkeys(ids, 'device')
+                    models = dict.fromkeys(ids, 'quest-3')
+                    last = seats[-1]['serial']
+                    states[last] = last_state
+                    if last_model:
+                        models[last] = last_model
+                    else:
+                        del models[last]
+                    inventory = dict(Status='reachable', Entries=states, ModelHints=models, Unidentified=0)
+                    cmd = PNP_FIXTURE + '\n& $env:VR_DEPLOY_SCRIPT -CheckSeatUsb -DeviceMap $env:VR_TEST_MAP'
+                    if strict:
+                        cmd += ' -RequireQuest3ModelHint'
+                    result = subprocess.run(['pwsh', '-NonInteractive', '-NoProfile', '-Command', cmd + '\nexit $LASTEXITCODE'],
+                                            env={**os.environ, 'VR_QUEST_USB_SCRIPT': str(SCRIPT),
+                                                 'VR_DEPLOY_SCRIPT': str(folder / 'deploy-quest.ps1'), 'VR_TEST_MAP': str(device_map),
+                                                 'VR_QUEST_USB_FIXTURE': json.dumps(dict(nodes=nodes, inventory=inventory))},
+                                            capture_output=True, encoding='utf-8', timeout=15)
+                    self.assertEqual(result.returncode, expected_exit, result.stderr)
+                    self.assertNotIn('fixture-serial', result.stdout + result.stderr)
+                    mapped = json.loads(result.stdout)['mapped']
+                    self.assertEqual(mapped['allInDeviceState'], last_state == 'device')
+                    if strict:
+                        self.assertEqual(mapped['modelCheck'], dict(
+                            quest3=25 if expected_exit == 0 else 24, otherModel=int(last_model == 'other-model'),
+                            unknownModel=int(last_model is None), unconnected=int(last_state == 'offline'),
+                            allQuest3=expected_exit == 0))
+                    else:
+                        self.assertNotIn('modelCheck', mapped)
+
     def test_deployment_entry_reads_existing_map_and_returns_incomplete(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'devices.json'

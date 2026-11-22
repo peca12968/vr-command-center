@@ -34,6 +34,8 @@
 
 省略 `-SeatUsbSummary` 會輸出 JSON。每個 `mapped.seats` 項目包含 `roomId`、`seat`、`state`。只有表內每一席都唯一對應到 Windows Meta USB 裝置，且其 ADB 狀態為 `device` 時，`mapped.allInDeviceState` 才為真，程序才回傳 0。未分配的裝置不會補入空席。無線 ADB 位址可保留在部署表中，此項 USB 檢查會將它列為 `not-usb-serial`。診斷後仍需由部署流程核對 Quest 3 型號、APK 及 OpenXR。
 
+若這批席位全部指定使用 Quest 3，可在上述命令加上 `-RequireQuest3ModelHint`。每一席都已連線且 ADB 型號提示符合 Quest 3 時回傳 0，任一席型號不同、缺少型號或未連線時回傳 1。JSON 的 `mapped.modelCheck` 列出這四類的席數及 `allQuest3`。這項預檢只讀取現有裝置清單。實際部署時仍會向選定的頭盔讀取型號。
+
 若 Windows 與 ADB 已找到頭盔，但指定席位顯示 `adb-serial-case-mismatch`，請將座位表中該席的 `serial` 改成 ADB 清單裡的原始大小寫，再執行座位檢查。裝置總數可已達預期，該席會等到序號修正後才算就緒。
 
 偵錯介面有 Windows 裝置問題時，JSON 的 `windows.adbProblemCodes` 會列出工作站上觀察到的問題代碼。能唯一對應座位時，該席也有自己的 `adbProblemCodes`，可與該席當下的 ADB 連線狀態一起查看。兩處都依數值排序，同一代碼只列一次。繁中摘要會解釋代碼 10、22 和 28，其他代碼可依數值查詢。 [Microsoft 裝置管理員問題代碼](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/device-manager-problem-codes)
