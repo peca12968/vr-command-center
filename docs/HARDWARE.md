@@ -28,6 +28,10 @@
 .\scripts\watch-room-environment.ps1 -ManagementApi https://venue.example:5081 -RoomId 3 -Samples 10
 ```
 
+若需判斷本次設定與上一次輸出的差異，可加上 `-IncludeEnvironmentAction`。單房在每行最上層提供 `environmentAction`；五房在每一房的列上各自提供。監看程序第一次取樣時，執行中的房間給 `Apply`，其餘給 `Clear`。持續執行中若場次、階段序號或環境序號改變，即使天氣文字相同也會再次給 `Apply`。離開執行狀態或失去有效資料時給 `Clear`，恢復執行後重新給 `Apply`；連續維持相同設定或維持清除狀態則給 `Keep`。
+
+動作提示以上一筆輸出為依據。轉接程式若中途加入、重啟或漏讀一筆，可從當筆的完整狀態重建設定。實際設備是否已套用，仍由廠商回覆核對。
+
 每行的 `observedAtUtc` 是監看電腦完成讀取的時間。`Running` 時由 `session.environment` 讀取目前設定，重複讀到同一設定是正常現象。`Preparing` 和 `Paused` 保留場次識別及序號；結束後若房間已空出則回報 `Idle`。收到 `Unavailable` 時該次讀取沒有可用設定，`session` 為空。一般連線失敗會再取樣，權限遭拒會輸出最後一筆並以代碼 1 結束。指定取樣次數時，最後一次無可用資料也以代碼 1 結束。設備端的回覆、斷線停止策略及實際輸出由廠商介面決定。
 
 控制台 0.31.293 的主控可在「五房硬體模擬排演報告」按「下載目前五房環境設定」，取得帶有取樣時間的 JSON。場館整合程式可使用主控憑證呼叫 `GET /api/venue/hardware-environment`。管理服務在同一次讀取中取得五房狀態，`rooms` 依房號 1 至 5 排列，每列格式與下方單房介面一致。即使只有一房開場，也會保留其餘四列。空房的 `session` 為 `null`，暫停中的房間保留場次及階段，其 `environment` 為 `null`。取樣時間為 `checkedAtUtc`。這份快照描述管理服務當下提供給轉接器的設定；設備實際套用狀態須依廠商回報核對。

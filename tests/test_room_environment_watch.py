@@ -11,6 +11,58 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/watch-room-environment.p
 
 @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell 7 required')
 class EnvironmentWatchTests(unittest.TestCase):
+    def test_optional_actions_follow_only_emitted_environment_per_room(self):
+        command = r"""
+$script:n = 0
+function Start-Sleep {}
+function Invoke-RestMethod {
+    param($Uri)
+    $script:n++
+    if ($n -in 7,8) { throw 'unreachable' }
+    $pages = @(foreach ($room in 1..5) {
+        $state = 'Running'; $phase = 1; $revision = 1
+        $id = "12345678-0000-4444-8888-00000000000$room"
+        if ($room -eq 3) {
+            if ($n -ge 4) { $revision = 4 }
+            if ($n -ge 5) { $phase = 5 }
+            if ($n -ge 6) { $phase = 6 }
+            if ($n -eq 5) { $state = 'Paused' }
+            if ($n -ge 11) { $id = 'aaaaaaaa-bbbb-cccc-dddd-111111111111'; $phase = 1; $revision = 1 }
+        }
+        $climate = if ($state -eq 'Running') { @{mode='VR';weather='Rain';timeOfDay='Night';lightning=$false} }
+        $session = if ($n -ne 1) {
+            [pscustomobject]@{version=1;roomId=$room;sessionId=$id;state=$state;throughSequence=$n
+                phaseSinceSequence=$phase;environmentSinceSequence=$revision
+                environment=if ($climate) { [pscustomobject]$climate }}
+        }
+        [pscustomobject]@{version=1;roomId=$room;session=$session}
+    })
+    if ($env:SCOPE -eq 'room') { return $pages[2] }
+    [pscustomobject]@{version=1;checkedAtUtc='2026-11-22T00:00:00Z';rooms=$pages}
+}
+$selection = if ($env:SCOPE -eq 'room') { @{RoomId=3} } else { @{AllRooms=$true} }
+& $env:VRC_WATCH_TEST -ManagementApi 'http://127.0.0.1' @selection -Samples 12 -IncludeEnvironmentAction
+"""
+        for scope in ('room', 'venue'):
+            with self.subTest(scope=scope):
+                result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', command],
+                                        env={**os.environ, 'VRC_WATCH_TEST': str(SCRIPT), 'SCOPE': scope,
+                                             'VR_COMMAND_ROOM_KEY': 'test', 'VR_COMMAND_MASTER_KEY': 'test'},
+                                        capture_output=True, text=True, timeout=15, check=True)
+                samples = [json.loads(line) for line in result.stdout.splitlines()]
+                if scope == 'venue':
+                    for room in (1, 2, 4, 5):
+                        self.assertEqual([p['rooms'][room - 1]['environmentAction'] for p in samples],
+                                         ['Clear', 'Apply', 'Keep', 'Keep', 'Keep', 'Keep',
+                                          'Clear', 'Keep', 'Apply', 'Keep', 'Keep', 'Keep'])
+                    samples = [p['rooms'][2] for p in samples]
+                self.assertEqual([p['environmentAction'] for p in samples],
+                                 ['Clear', 'Apply', 'Keep', 'Apply', 'Clear', 'Apply',
+                                  'Clear', 'Keep', 'Apply', 'Keep', 'Apply', 'Keep'])
+                self.assertEqual([p['status'] for p in samples[6:9]], ['Unavailable', 'Unavailable', 'Running'])
+                self.assertIsNone(samples[4]['session']['environment'])
+                self.assertIsNone(samples[6]['session'])
+
     def test_only_the_current_response_can_restore_climate_after_idle_or_disconnect(self):
         command = r"""
 $script:sample = 0
@@ -140,6 +192,7 @@ function Invoke-RestMethod {
                           'invalid-snapshot', 'invalid-snapshot', None], [p['reason'] for p in pages])
         for page in pages:
             self.assertEqual(list(range(1, 6)), [r['roomId'] for r in page['rooms']])
+            self.assertTrue(all('environmentAction' not in r for r in page['rooms']))
             if page['reason']:
                 self.assertEqual('Unavailable', page['status'])
                 self.assertIsNone(page['checkedAtUtc'])

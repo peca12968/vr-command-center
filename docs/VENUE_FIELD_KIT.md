@@ -20,6 +20,8 @@
 
 單房或五房監看命令加上 `-RequireCurrentRead` 後，每筆回覆都必須帶回本次讀取的識別碼。遇到舊回覆或管理服務未支援此功能時，輸出 `Unavailable` 及 `sample-id-mismatch`；下一次收到有效回覆即可恢復。
 
+需要判斷環境設定是否改變時，可再加上 `-IncludeEnvironmentAction`。每房的 `environmentAction` 會提示轉接程式套用（`Apply`）、清除（`Clear`）或沿用前一次輸出（`Keep`）。例如第 3 房暫停時，該房會收到 `Clear`；其餘持續使用原設定的房間會收到 `Keep`。每筆仍包含原有的完整狀態，方便整合端重新對齊。
+
 單房轉接工作站可設定該房的環境變數 `VR_COMMAND_ROOM_KEY`，執行 `.\scripts\watch-room-environment.ps1 -ManagementApi https://venue.example:5081 -RoomId 3`。將網址與房號替換為現場值。每筆 JSON 包含取樣時間與房間狀態；只有 `Running` 會帶生效中的環境。若讀取中斷，工具會輸出 `Unavailable`，連線恢復後重新讀取該房的目前值。可加上 `-Samples 1` 單次查詢。
 
 將資料夾複製到各台電腦後，可在啟動前用 PowerShell 逐檔核對。原始 ZIP 可放在 USB 隨身碟。以下範例檢查 Windows 玩家電腦，請使用交付方提供的 ZIP SHA-256，並替換兩個路徑。

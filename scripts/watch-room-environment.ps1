@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory, ParameterSetName='NetworkRoom')][Parameter(Mandatory, ParameterSetName='LocalRoom')][ValidateRange(1,5)][int]$RoomId,
     [Parameter(Mandatory, ParameterSetName='NetworkVenue')][Parameter(Mandatory, ParameterSetName='LocalVenue')][switch]$AllRooms,
     [ValidateRange(1,2147483647)][int]$Samples,
-    [switch]$RequireCurrentRead
+    [switch]$RequireCurrentRead,
+    [switch]$IncludeEnvironmentAction
 )
 
 $ErrorActionPreference = 'Stop'
@@ -86,7 +87,24 @@ function Get-RoomContinuity($Previous, $Current) {
     return $Current
 }
 
+function Add-EnvironmentAction($Row, $PreviousByRoom) {
+    $room = $Row.roomId
+    $previous = $PreviousByRoom[$room]
+    $current = $Row.session
+    if ($Row.status -ceq 'Running') {
+        $same = $null -ne $previous -and $previous.sessionId -ceq $current.sessionId -and
+            $previous.phaseSinceSequence -eq $current.phaseSinceSequence -and
+            $previous.environmentSinceSequence -eq $current.environmentSinceSequence
+        $Row.environmentAction = if ($same) { 'Keep' } else { 'Apply' }
+        $PreviousByRoom[$room] = $current
+    } else {
+        $Row.environmentAction = if ($PreviousByRoom.ContainsKey($room) -and $null -eq $previous) { 'Keep' } else { 'Clear' }
+        $PreviousByRoom[$room] = $null
+    }
+}
+
 $lastAccepted = @{}
+$lastOutput = @{}
 for ($count = 1; ; $count++) {
     $status = 'Unavailable'
     $session = $null
@@ -146,11 +164,16 @@ for ($count = 1; ; $count++) {
         if ($reason) {
             $rooms = @(foreach ($room in 1..5) { [ordered]@{roomId = $room; status = 'Unavailable'; session = $null} })
         }
+        if ($IncludeEnvironmentAction) {
+            foreach ($row in $rooms) { Add-EnvironmentAction $row $lastOutput }
+        }
         [ordered]@{ version = 1; observedAtUtc = $observed; checkedAtUtc = $checked; status = $status
             reason = $reason; rooms = $rooms } | ConvertTo-Json -Depth 6 -Compress
     } else {
-        [ordered]@{ version = 1; observedAtUtc = $observed; roomId = $RoomId
-            status = $status; reason = $reason; session = $session } | ConvertTo-Json -Depth 4 -Compress
+        $row = [ordered]@{ version = 1; observedAtUtc = $observed; roomId = $RoomId
+            status = $status; reason = $reason; session = $session }
+        if ($IncludeEnvironmentAction) { Add-EnvironmentAction $row $lastOutput }
+        $row | ConvertTo-Json -Depth 4 -Compress
     }
     if ($reason -eq 'access-denied') { exit 1 }
     if ($Samples -and $count -ge $Samples) { if ($reason) { exit 1 }; break }
