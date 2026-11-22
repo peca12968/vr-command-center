@@ -20,6 +20,21 @@ test('accepts independent, linked and legacy room-only summaries with the origin
   assert(isVenueHardwareReview(legacy));
 });
 
+test('requires optional unconfirmed signal reasons to account for all unconfirmed deliveries', () => {
+  const report = review();
+  const room = report.rooms[0];
+  room.mockFailed = room.seats[0].mockFailed = 3;
+  room.unconfirmedSignals = { timedOut: 0, disconnected: 2, invalidReply: 1 };
+  assert(isVenueHardwareReview(report));
+  for (const value of [null, {}, { timedOut: 0, disconnected: 1, invalidReply: 1 },
+    { timedOut: -1, disconnected: 2, invalidReply: 2 }, { timedOut: .5, disconnected: 1.5, invalidReply: 1 }]) {
+    room.unconfirmedSignals = value;
+    assert.equal(isVenueHardwareReview(report), false);
+  }
+  delete room.unconfirmedSignals;
+  assert(isVenueHardwareReview(report));
+});
+
 test('accepts an incomplete verified review with a failed room and a room missing its report', () => {
   const failed = review();
   failed.rehearsalComplete = false;

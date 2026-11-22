@@ -17,13 +17,19 @@ function validRoom(row, index, configurationsVerified) {
   if (row?.roomId !== index + 1 || typeof row.sessionId !== 'string' || !id.test(row.sessionId)
       || row.sessionId === emptyId || ![0, 1].includes(row.exitCode)) return false;
   if (row.error != null) return row.exitCode === 1 && typeof row.error === 'string' && /^[a-zA-Z0-9]{1,64}$/.test(row.error)
-    && row.termination == null && row.seats == null && row.communicationFaults == null && counts.every(key => row[key] == null);
+    && row.termination == null && row.seats == null && row.communicationFaults == null
+    && row.unconfirmedSignals == null && counts.every(key => row[key] == null);
   if (row.communicationFaults !== undefined && !['management', 'mockDevice'].every(key => {
     const count = row.communicationFaults?.[key];
     return Number.isInteger(count) && count >= 0 && count <= 2147483647;
   })) return false;
   if (typeof row.termination !== 'string' || !Object.hasOwn(terminationLabels, row.termination)
       || (row.exitCode === 0 && !finished.includes(row.termination)) || !validCounts(row)) return false;
+  if (row.unconfirmedSignals !== undefined) {
+    const reasons = ['timedOut', 'disconnected', 'invalidReply'].map(key => row.unconfirmedSignals?.[key]);
+    if (!reasons.every(n => Number.isSafeInteger(n) && n >= 0 && n <= row.mockFailed)
+        || reasons.reduce((a, b) => a + b, 0) !== row.mockFailed) return false;
+  }
   if (!configurationsVerified) return row.seats == null;
   return Array.isArray(row.seats) && row.seats.length >= 1 && row.seats.length <= 5
     && row.seats.every((seat, index) => seat && Number.isInteger(seat.seat) && seat.seat >= 0 && seat.seat <= 4

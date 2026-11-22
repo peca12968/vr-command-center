@@ -127,6 +127,22 @@ def main():
             partial = json.loads(invoke('--verify-venue-report', manifest, '--report-directory', reports))
             assert not partial['rehearsalComplete'] and partial['rooms'][3]['error'] == 'IOException'
             assert partial['rooms'][3].get('communicationFaults') is None
+            assert partial['rooms'][3].get('unconfirmedSignals') is None
+        def communication_failures(rows):
+            # Two signals share the first batch and lose a single reply.
+            first, second = rows[0]['attempts']
+            first['deliveries'].extend(second['deliveries'])
+            first['status'] = 'mock-disconnected'
+            rows[0].update(attempts=[first], acknowledged=0, mockFaults=1)
+            for row, reason in zip(rows[1:3], ('mock-timeout', 'mock-invalid-reply'), strict=True):
+                row['attempts'][0]['status'] = reason
+                row.update(acknowledged=1, mockFaults=1)
+        manifest, reports = prepare(root / 'failure-reasons', 'Linked', 4, communication_failures)
+        rows = json.loads(invoke('--verify-venue-report', manifest, '--report-directory', reports))['rooms']
+        assert [row['unconfirmedSignals'] for row in rows] == [
+            dict(disconnected=d, timedOut=t, invalidReply=i) for d, t, i in
+            ((2, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, 0), (0, 0, 0))]
+        assert rows[0]['communicationFaults']['mockDevice'] == 1 and rows[0]['mockFailed'] == 2
         manifest, reports = prepare(root / 'legacy', 'Linked', 3, duplicate_ack)
         legacy = json.loads(invoke('--verify-venue-report', manifest, '--report-directory', reports))
         assert legacy['rooms'][0]['acknowledged'] == 3 and not legacy['attemptIdentitiesVerified']

@@ -18,6 +18,10 @@ export function mountVenueHardwareReview(getState, master, api, download) {
 
   function showSeats() {
     const selected = review?.rooms.find(room => room.roomId === Number(picker.value));
+    const reasons = selected?.unconfirmedSignals;
+    $('unconfirmed').textContent = reasons
+      ? `本房有 ${selected.mockFailed} 筆訊號未獲模擬確認（逾時 ${reasons.timedOut} 筆、斷線 ${reasons.disconnected} 筆、回覆無效 ${reasons.invalidReply} 筆）。`
+      : selected?.mockFailed > 0 ? '此摘要只提供本房模擬失敗總數，未列出原因。' : '';
     seats.replaceChildren();
     $('seat-table').hidden = !selected?.seats;
     $('seat-status').textContent = selected?.seats ? '' : '此房沒有逐席核對結果。';
@@ -47,7 +51,7 @@ export function mountVenueHardwareReview(getState, master, api, download) {
     picker.replaceChildren();
     seats.replaceChildren();
     if (!review) {
-      $('summary').textContent = $('matches').textContent = $('seat-status').textContent = '';
+      $('summary').textContent = $('matches').textContent = $('seat-status').textContent = $('unconfirmed').textContent = '';
       $('seat-table').hidden = true;
       return;
     }

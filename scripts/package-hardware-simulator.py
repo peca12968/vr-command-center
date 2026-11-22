@@ -3,11 +3,13 @@ import argparse,hashlib,json,shutil,uuid,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 FILES=['VrCommand.HardwareSimulator.dll','VrCommand.HardwareSimulator.deps.json','VrCommand.HardwareSimulator.runtimeconfig.json','VrCommand.Core.dll','VrCommand.Simulation.dll']
-VERSION='0.2.25'
+VERSION='0.2.26'
 MOCK_FIREWALL_FILES=('windows_firewall.py','check-windows-firewall-notifications.ps1')
 MOCK_IPC_FILE='windows_ipc_api.py'
-LIVE_VERSIONS={*(f'0.2.{minor}' for minor in range(15)), *(f'0.2.{minor}' for minor in range(19, 25)), VERSION}
+LIVE_VERSIONS={*(f'0.2.{minor}' for minor in range(15)), *(f'0.2.{minor}' for minor in range(19, 26)), VERSION}
 README=f'''VR Command 硬體回饋模擬器 {VERSION}
+
+五房排演摘要逐房列出因逾時、斷線或無效回覆而未獲模擬確認的訊號筆數，可在管理台 0.31.316 的逐席檢視查看。
 
 需要 .NET 10 runtime，本機使用10.0.14驗證。這不是Unity玩家程式或廠商SDK。
 在解壓目錄執行（請把輸出放在包外的新檔案）：
@@ -80,8 +82,8 @@ def verify(folder, *, manifest_bytes=None):
     if manifest.get('schemaVersion')!=1 or not valid_version:raise ValueError('Unsupported simulator package')
     expected=set(FILES)|{'example.json','README.txt'}
     if mode=='OfflineAndLiveSimulation':expected.add('mock-device.py')
-    if version in {'0.2.20', '0.2.21', '0.2.22', '0.2.23', '0.2.24', VERSION}:expected.update(MOCK_FIREWALL_FILES)
-    if version in {'0.2.23', '0.2.24', VERSION}:expected.add(MOCK_IPC_FILE)
+    if version in {'0.2.20', '0.2.21', '0.2.22', '0.2.23', '0.2.24', '0.2.25', VERSION}:expected.update(MOCK_FIREWALL_FILES)
+    if version in {'0.2.23', '0.2.24', '0.2.25', VERSION}:expected.add(MOCK_IPC_FILE)
     if set(manifest['files'])!=expected:raise ValueError('Unexpected simulator package payload')
     actual={p.relative_to(folder).as_posix() for p in folder.rglob('*') if p.is_file()}
     if actual!=set(manifest['files'])|{'hardware-package.json'}:raise ValueError('Missing or additional package file')
