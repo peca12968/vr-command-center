@@ -2889,9 +2889,9 @@ function renderPropHistory() {
 }
 function finishPropGesture() {
   if (propGesture) objectHistory.record(propGesture, propSnapshot());
-  propGesture = null; dragging = false; renderPropHistory();
+  propGesture = null; dragPointer = null; renderPropHistory();
 }
-function clearPropHistory() { propGesture = null; dragging = false; objectHistory.clear(); renderPropHistory(); }
+function clearPropHistory() { propGesture = null; dragPointer = null; objectHistory.clear(); renderPropHistory(); }
 function beginPropGesture() { if (!propGesture) propGesture = propSnapshot(); }
 function editProp(action) {
   if (!editable()) return;
@@ -2920,29 +2920,35 @@ function moveProp(x, z) {
   $('prop-z').value = z;
   dirtyDraft();
 }
-let dragging = false, offset = { x: 0, z: 0 };
+let dragPointer = null, offset = { x: 0, z: 0 };
 function mapPoint(event) { const point = $('layout-map').createSVGPoint(); point.x = event.clientX; point.y = event.clientY; const local = point.matrixTransform($('layout-map').getScreenCTM().inverse()); return { x: local.x, z: -local.y }; }
 $('layout-map').addEventListener('pointerdown', event => {
   const target = event.target.closest('[data-index]');
-  if (!target || !editable()) return;
-  event.preventDefault(); state.prop = Number(target.dataset.index); const point = mapPoint(event), prop = state.props[state.prop];
-  finishPropGesture(); beginPropGesture();
-  offset = { x: prop.position.x - point.x, z: prop.position.z - point.z }; dragging = true;
+  if (!target || !editable() || event.button !== 0 || !event.isPrimary || dragPointer !== null) return;
+  event.preventDefault(); finishPropGesture();
+  state.prop = Number(target.dataset.index); const point = mapPoint(event), prop = state.props[state.prop];
+  beginPropGesture();
+  offset = { x: prop.position.x - point.x, z: prop.position.z - point.z }; dragPointer = event.pointerId;
   $('layout-map').setPointerCapture(event.pointerId); renderProps(); $('layout-map').focus();
 });
 $('layout-map').addEventListener('pointermove', event => {
-  if (!dragging) return;
+  if (event.pointerId !== dragPointer) return;
+  if (!(event.buttons & 1)) { finishPropGesture(); return; }
   const point = mapPoint(event);
   moveProp(dragCoordinate(point.x + offset.x), dragCoordinate(point.z + offset.z));
 });
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) $('layout-map').addEventListener(type, finishPropGesture);
-$('layout-map').addEventListener('keyup', event => { if (event.key.startsWith('Arrow')) finishPropGesture(); });
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('layout-map').addEventListener(type, event => {
+  if (event.pointerId === dragPointer) finishPropGesture();
+});
+$('layout-map').addEventListener('blur', finishPropGesture);
+$('layout-map').addEventListener('keyup', event => { if (dragPointer === null && event.key.startsWith('Arrow')) finishPropGesture(); });
 window.addEventListener('blur', finishPropGesture);
 document.addEventListener('visibilitychange', () => { if (document.hidden) finishPropGesture(); });
 $('layout-map').addEventListener('keydown', event => {
   if ((event.ctrlKey || event.metaKey) && !event.altKey && ['z', 'y'].includes(event.key.toLowerCase())) {
     event.preventDefault(); if (!event.repeat) travelProps(event.key.toLowerCase() === 'z' && !event.shiftKey); return;
   }
+  if (dragPointer !== null) return;
   const target = event.target.closest('[data-index]');
   if ((event.key === 'Enter' || event.key === ' ') && target) { event.preventDefault(); state.prop = Number(target.dataset.index); renderProps(); $('layout-map').focus(); return; }
   const directions = { ArrowLeft: [-.5, 0], ArrowRight: [.5, 0], ArrowUp: [0, .5], ArrowDown: [0, -.5] }, delta = directions[event.key];

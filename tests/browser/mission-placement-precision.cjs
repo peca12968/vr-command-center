@@ -1,5 +1,55 @@
 const assert = require('node:assert/strict');
 
+async function checkPlacementDragOwnership(page) {
+  const map = page.locator('#layout-map');
+  await map.scrollIntoViewIfNeeded();
+  const [sandbag, destination] = await map.evaluate(svg =>
+    [[-1.125, 1.25], [-3, 2]].map(([x, z]) => {
+      const pixel = new DOMPoint(x, -z).matrixTransform(svg.getScreenCTM());
+      return { x: pixel.x, y: pixel.y };
+    }));
+  const bounds = await page.locator('#prop-layer [data-index="0"]').boundingBox();
+  const barrel = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  const x = page.locator('#prop-x'), z = page.locator('#prop-z');
+  await page.mouse.move(sandbag.x, sandbag.y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(destination.x, destination.y);
+  await page.mouse.up({ button: 'right' });
+  await page.keyboard.press('Escape');
+  assert.equal(await x.inputValue(), '-1.125', 'Right-button dragging must leave the draft untouched');
+  await page.mouse.move(sandbag.x, sandbag.y);
+  await page.mouse.down({ button: 'left' });
+  await page.mouse.move(destination.x, destination.y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.up({ button: 'left' });
+  await page.mouse.move(barrel.x, barrel.y);
+  await page.mouse.up({ button: 'right' });
+  await page.keyboard.press('Escape');
+  assert.equal(await x.inputValue(), '-3', 'Releasing the primary button must end a chorded drag');
+  await page.locator('#undo-prop').click();
+  await map.scrollIntoViewIfNeeded();
+  const touch = await page.context().newCDPSession(page);
+  try {
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    const send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await send('touchStart', [{ ...sandbag, id: 1 }]);
+    await send('touchStart', [{ ...sandbag, id: 1 }, { ...barrel, id: 2 }]);
+    assert.equal(await page.locator('#prop-select').inputValue(), '1', 'The second finger must not select the barrel');
+    await send('touchMove', [{ ...sandbag, id: 1 }, { x: barrel.x + 20, y: barrel.y, id: 2 }]);
+    assert.equal(await x.inputValue(), '-1.125', 'Movement of the other finger must not move the sandbag');
+    await send('touchMove', [{ ...destination, id: 1 }, { x: barrel.x + 20, y: barrel.y, id: 2 }]);
+    await send('touchEnd', []);
+    assert.equal(await x.inputValue(), '-3');
+    assert.equal(await z.inputValue(), '2');
+    await page.locator('#undo-prop').click();
+    assert.equal(await x.inputValue(), '-1.125', 'One undo must restore the entire touch drag');
+    assert.equal(await z.inputValue(), '1.25');
+  } finally {
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await touch.detach();
+  }
+}
+
 module.exports = async function missionPlacementPrecision({ context, api, tokens, base }) {
   const page = await context.newPage();
   const input = id => page.locator('#' + id);
@@ -89,6 +139,7 @@ module.exports = async function missionPlacementPrecision({ context, api, tokens
     assert.equal(await input('prop-x').inputValue(), '-2.125');
     await input('redo-prop').click();
     assert.equal(await input('prop-x').inputValue(), '-1.125');
+    await checkPlacementDragOwnership(page);
     await input('save-revision').click();
     await page.waitForFunction(original => document.querySelector('#mission-version').value !== original
       && document.querySelector('#draft-status').textContent.startsWith('已儲存於'), id);
@@ -99,8 +150,19 @@ module.exports = async function missionPlacementPrecision({ context, api, tokens
     assert.deepEqual(revised, { ...saved, position: { x: 0.625, y: 0, z: revised.position.z } });
     assert.deepEqual((await api('/missions/' + id)).definition.props[0], saved);
     assert.equal(await compare(), 0);
+    // Saving an undone drag preserves the redo branch. Persist the touch result as its own revision.
+    await input('redo-prop').click();
+    assert.equal(await input('prop-x').inputValue(), '-3');
+    await input('save-revision').click();
+    await page.waitForFunction(previous => document.querySelector('#mission-version').value !== previous
+      && document.querySelector('#draft-status').textContent.startsWith('已儲存於'), playable);
+    const touchRevision = await input('mission-version').inputValue();
+    const touchProps = (await api('/missions/' + touchRevision)).definition.props;
+    assert.deepEqual(touchProps, [revised, { ...moved, position: { x: -3, y: 0, z: 2 } }]);
+    assert.deepEqual((await api('/missions/' + playable)).definition.props, [revised, moved]);
+    assert.equal(await compare(), 0);
     await input('launch-compared-version').click();
-    assert.equal(await input('launch-preview').getAttribute('data-mission-id'), playable);
-    return playable;
+    assert.equal(await input('launch-preview').getAttribute('data-mission-id'), touchRevision);
+    return touchRevision;
   } finally { await page.close(); }
 };
