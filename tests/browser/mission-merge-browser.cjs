@@ -79,5 +79,65 @@ module.exports = async function missionMerge({ context, api, tokens, base }) {
     await local.locator('#load-version').click();
     await local.waitForFunction(() => document.querySelector('#draft-duration').value === '90');
     assert.ok(await local.locator('#save-revision').isDisabled());
+
+    // Resolve collisions in the same series without retyping either editor's work.
+    await load(local, fourth, 4);
+    await local.locator('#draft-duration').fill('600');
+    await local.locator('#add-sandbag').click();
+    await remote.locator('#draft-duration').fill('540');
+    await remote.locator('#add-barrel').click();
+    const fifth = await save(remote, 5);
+    await local.locator('#refresh').click();
+    await local.locator('#merge-mission-head').click();
+    const review = local.locator('#mission-merge-conflicts'), apply = local.locator('#apply-mission-merge');
+    const duration = review.locator('select[data-field="任務時間"]'), props = review.locator('select[data-field="場景物件"]');
+    await review.waitFor();
+    assert.ok(await apply.isDisabled());
+    await duration.selectOption('local');
+    assert.ok(await apply.isDisabled());
+    await props.selectOption('published');
+    assert.equal(await local.locator('#draft-duration').inputValue(), '600');
+    assert.equal(await local.locator('#prop-asset').inputValue(), 'sandbag');
+    let releaseRead;
+    const gate = new Promise(resolve => { releaseRead = resolve; });
+    const historyRoute = '/missions/' + fourth + '/history', historyPath = '**/api' + historyRoute;
+    const hold = async route => {
+      await gate;
+      await route.fulfill({ json: await api(historyRoute) });
+    };
+    let sixth;
+    await local.route(historyPath, hold);
+    try {
+      await Promise.all([local.waitForRequest(historyPath), apply.click()]);
+      await remote.locator('#draft-briefing').fill('更新後的集合時間');
+      sixth = await save(remote, 6);
+      releaseRead();
+      await local.locator('#notice').filter({ hasText: '請重新合併最新版' }).waitFor();
+    } finally {
+      releaseRead();
+      await local.unroute(historyPath, hold);
+    }
+    await review.waitFor({ state: 'hidden' });
+    assert.equal(await local.locator('#draft-duration').inputValue(), '600');
+    assert.equal(await local.locator('#prop-asset').inputValue(), 'sandbag');
+    await local.locator('#merge-mission-head').click();
+    await review.waitFor();
+    assert.equal(await duration.inputValue(), '');
+    assert.equal(await props.inputValue(), '');
+    await duration.selectOption('local');
+    await props.selectOption('published');
+    await apply.click();
+    await local.locator('#notice').filter({ hasText: '草稿已合併第 6 版' }).waitFor();
+    assert.equal(await local.locator('#draft-briefing').inputValue(), '更新後的集合時間');
+    assert.equal(await local.locator('#draft-duration').inputValue(), '600');
+    assert.ok(await local.locator('#undo-prop').isDisabled());
+    assert.equal((await api('/missions/' + original.id + '/history')).headId, sixth);
+    const seventh = await save(local, 7);
+    const latest = await api('/missions/' + seventh + '/version');
+    assert.equal(latest.previousId, sixth);
+    assert.equal(latest.mission.definition.durationSeconds, 600);
+    assert.equal(latest.mission.definition.briefing, '更新後的集合時間');
+    const other = await api('/missions/' + fifth + '/version');
+    assert.deepEqual(latest.mission.definition.props, other.mission.definition.props);
   } finally { await Promise.all([local.close(), remote.close()]); }
 };

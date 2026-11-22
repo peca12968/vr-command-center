@@ -42,6 +42,7 @@ let savedVenuePlans = null;
 const state = { key: '', actor: null, epoch: 0, busy: false, refreshPromise: null, rooms: [], venue: null, venuePhaseBlob: null, missions: [], catalog: [], launchPinned: null, history: null, draftBase: null, draftChanged: false, draftSavedAt: '', sessions: [], session: null, selected: null, pending: null, props: [], prop: -1, settingRevisions: null };
 const liveSettingDrafts = { environment: null, enemies: null };
 let comparedVersion = null;
+let mergeReview = null;
 let checkedTemplate = null, templateEpoch = 0, loadedText = null;
 let draftLoad = null;
 const objectHistory = placementHistory();
@@ -988,6 +989,7 @@ function applyPermissions() {
   $('launch-version').disabled = locked || !state.draftBase;
   $('save-revision').disabled = locked || !master() || !state.draftBase || state.draftBase.number !== knownHeadNumber(state.draftBase.seriesId);
   $('merge-mission-head').disabled = locked || !master();
+  $('mission-merge-conflicts').disabled = locked || !master();
   for (const kind of ['environment', 'enemies']) {
     $(kind + '-fields').disabled = locked || !manages() || ended || !session;
     $(kind + '-form').querySelector('button[type=submit]').disabled = !liveSettingDrafts[kind]?.sequence;
@@ -2606,6 +2608,8 @@ async function rememberHead(history, epoch, signal) {
 }
 function draftStatus() {
   const base = state.draftBase;
+  if (mergeReview && (base?.mission.id !== mergeReview.baseId ||
+      state.catalog.find(row => row.seriesId === base.seriesId)?.mission.id !== mergeReview.headId)) clearMergeReview();
   const canMerge = master() && state.draftChanged && base && knownHeadNumber(base.seriesId) > base.number;
   $('merge-mission-head').hidden = !canMerge;
   let text = state.draftChanged ? '尚未儲存的修改' : state.draftSavedAt ? '已儲存於 ' + time(state.draftSavedAt) : base ? '已載入草稿' : '尚未儲存的草稿';
@@ -2624,15 +2628,15 @@ function renderHistory(selected) {
   if (comparedVersion && comparedVersion.mission.id !== $('mission-version').value) clearMissionComparison();
   $('history-status').textContent = history ? `已讀取 ${history.versions.length} 版 · 本次查詢最新第 ${history.headNumber} 版` : '';
 }
-function requestDraft(version, mode = 'latest') {
+function requestDraft(version, mode = 'latest', resolution = null) {
   if (state.busy || $('missions-view').hidden) return;
   const request = draftLoad = new AbortController();
-  void run(() => loadDraft(version, mode, request.signal), true, request.signal).finally(() => {
+  void run(() => loadDraft(version, mode, request.signal, resolution), true, request.signal).finally(() => {
     if (draftLoad === request) draftLoad = null;
   });
 }
 
-async function loadDraft({ id, seriesId, number }, mode, signal) {
+async function loadDraft({ id, seriesId, number }, mode, signal, resolution) {
   const epoch = state.epoch;
   const older = mode === 'selected';
   const history = await api(`/missions/${id}/history`, 'GET', undefined, undefined, undefined, 'json', signal);
@@ -2649,10 +2653,17 @@ async function loadDraft({ id, seriesId, number }, mode, signal) {
     const base = state.draftBase;
     if (base?.mission.id !== id || revision.number <= base.number || knownHeadNumber(seriesId) !== revision.number)
       throw new MissionVersionMismatch();
-    const local = draftDefinition(), merged = mergeMissionDraft(base.mission.definition, local, draft);
+    if (resolution && (resolution.review !== mergeReview || resolution.review.headId !== targetId)) {
+      clearMergeReview(); draftStatus();
+      notify('任務版本或草稿已變更，請重新合併最新版。', true);
+      return;
+    }
+    const local = draftDefinition(), merged = mergeMissionDraft(base.mission.definition, local, draft, resolution?.choices);
     if (merged.conflicts.length) {
       state.history = history; renderHistory(mission.id); draftStatus();
-      notify(`雙方對「${merged.conflicts.join('、')}」的修改不同。可按「與目前草稿比較」查看第 ${revision.number} 版，或另存新任務。`, true);
+      renderMissionComparison(revision);
+      showMergeReview(base, revision, merged.conflicts);
+      notify(`雙方對「${merged.conflicts.join('、')}」的修改不同。請參照版本比較，逐欄選擇要保留的內容。`, true);
       return;
     }
     draft = merged.definition;
@@ -2666,12 +2677,33 @@ async function loadDraft({ id, seriesId, number }, mode, signal) {
   if (mode === 'merge') notify(state.draftChanged ? `草稿已合併第 ${revision.number} 版，核對後可保存為下一版。`
     : `目前修改已包含在第 ${revision.number} 版中。`);
 }
-function mergeMissionDraft(base, local, latest) {
+function clearMergeReview() {
+  mergeReview = null;
+  $('mission-merge-conflicts').hidden = true;
+  $('mission-merge-fields').replaceChildren();
+  $('apply-mission-merge').disabled = true;
+}
+function showMergeReview(base, revision, conflicts) {
+  clearMergeReview();
+  mergeReview = { baseId: base.mission.id, headId: revision.mission.id };
+  $('mission-merge-title').textContent = `與第 ${revision.number} 版合併：選擇衝突欄位`;
+  for (const field of conflicts) {
+    const label = element('label', field), select = element('select');
+    select.dataset.field = field;
+    select.append(new Option('請選擇', ''), new Option('保留目前草稿', 'local'), new Option(`採用第 ${revision.number} 版`, 'published'));
+    label.append(select); $('mission-merge-fields').append(label);
+  }
+  $('mission-merge-conflicts').hidden = false;
+}
+function mergeMissionDraft(base, local, latest, choices) {
   const conflicts = [];
   function choose(label, original, edited, published, equal = (a, b) => a === b) {
     if (equal(edited, published)) return edited;
     if (equal(edited, original)) return published;
-    if (!equal(published, original)) conflicts.push(label);
+    if (!equal(published, original)) {
+      if (choices?.get(label) === 'published') return published;
+      if (choices?.get(label) !== 'local') conflicts.push(label);
+    }
     return edited;
   }
   const definition = structuredClone(latest);
@@ -2756,6 +2788,7 @@ function exportDraftTemplate() {
   notify('已下載草稿範本。');
 }
 function clearMissionComparison() {
+  if (mergeReview) clearMergeReview();
   if (!comparedVersion) return;
   comparedVersion = null;
   $('mission-comparison').hidden = true;
@@ -2771,6 +2804,9 @@ async function compareMissionVersion(id) {
   const revision = await api(`/missions/${id}/version`);
   if (epoch !== state.epoch || series !== state.history?.seriesId || id !== $('mission-version').value) return;
   requireMissionVersion(revision, id, series, selected.number);
+  renderMissionComparison(revision);
+}
+function renderMissionComparison(revision) {
   const saved = revision.mission.definition;
   const rows = missionDifferenceRows(saved, draftDefinition());
   comparedVersion = revision;
@@ -3262,6 +3298,16 @@ $('merge-mission-head').addEventListener('click', () => {
   const base = state.draftBase;
   if (editable() && state.draftChanged && base && knownHeadNumber(base.seriesId) > base.number && $('mission-form').reportValidity())
     requestDraft({ id: base.mission.id, seriesId: base.seriesId, number: base.number }, 'merge');
+});
+$('mission-merge-fields').addEventListener('change', () => {
+  $('apply-mission-merge').disabled = [...$('mission-merge-fields').querySelectorAll('select')].some(select => !select.value);
+});
+$('apply-mission-merge').addEventListener('click', () => {
+  const base = state.draftBase, review = mergeReview;
+  if (!editable() || !review || base?.mission.id !== review.baseId || !$('mission-form').reportValidity()) return;
+  const choices = new Map([...$('mission-merge-fields').querySelectorAll('select')].map(select => [select.dataset.field, select.value]));
+  if ([...choices.values()].every(value => value === 'local' || value === 'published'))
+    requestDraft({ id: review.baseId, seriesId: base.seriesId, number: base.number }, 'merge', { review, choices });
 });
 function pinLaunchVersion(revision) {
   if (!revision || state.pending || state.busy) return;
