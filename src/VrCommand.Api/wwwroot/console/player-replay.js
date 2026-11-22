@@ -30,6 +30,27 @@ let followedFrames = [];
 let currentVolume = null;
 let bookmarkRead = 0;
 
+function updateSoundButton() {
+  const audio = scene.weather.audio, button = $('sound');
+  button.hidden = scene.weather.version !== 1 && audio.combat.version !== 1;
+  button.setAttribute('aria-pressed', String(audio.enabled));
+  button.textContent = { off: '音效：關閉', loading: '音效載入中', on: '音效：開啟', error: '音效載入失敗，重試' }[audio.state];
+}
+
+$('sound').addEventListener('click', async () => {
+  if (!replay || $('sound').hidden) return;
+  const pending = scene.weather.audio.toggle();
+  updateSoundButton();
+  await pending;
+  if (replay) updateSoundButton();
+});
+
+function pausePresentation() {
+  if (!scene) return;
+  scene.weather.pause();
+  scene.draw();
+}
+
 function message(text, error = false) {
   $('message').textContent = text;
   $('message').classList.toggle('replay-error', error);
@@ -40,7 +61,7 @@ function pause() {
   animation = 0;
   restartAt = null;
   $('play').textContent = '播放';
-  scene?.weather.pause();
+  pausePresentation();
 }
 
 function adjacentEvent(forward) {
@@ -251,6 +272,12 @@ async function openReplay(files, embeddedInfo = null, direction = null) {
       const { ReplayScene } = await import('./replay-scene.js');
       if (own !== epoch) return;
       scene = new ReplayScene(canvas, key => { if (!follow.value) scene.select(key); }, clearFollow);
+      if (typeof __VR_REPLAY_AUDIO__ !== 'undefined') {
+        scene.weather.audio.readClip = (context, name) => {
+          const bytes = Uint8Array.from(atob(__VR_REPLAY_AUDIO__[name]), c => c.charCodeAt(0));
+          return context.decodeAudioData(bytes.buffer);
+        };
+      }
     }
     const previousRoom = continuing ? room.value : null;
     const previousView = continuing ? scene.view() : null;
@@ -261,10 +288,12 @@ async function openReplay(files, embeddedInfo = null, direction = null) {
     frameNumber.value = '';
     seconds.value = '';
     scene.load(candidate.header);
+    updateSoundButton();
     const rooms = candidate.header.roomIds;
     room.replaceChildren(...rooms.map(id => new Option('房間 ' + id, id)));
     if (rooms.length > 1) room.prepend(new Option('全場俯視', 'all', true, true));
     if (previousRoom !== null) room.value = previousRoom;
+    scene.setAudioRoom(room.value);
     replayPlayers = playerReplayPlayers(candidate.packets);
     replay = continuing && !candidate.missionId && replay.missionId ? { ...candidate, missionId: replay.missionId } : candidate;
     showFollowOptions(previousPlayer);
@@ -417,7 +446,8 @@ function advancePosition(now) {
 function advance(now) {
   if (restartAt !== null) {
     if (now >= restartAt) {
-      show(0);
+      cursor = replay.packets[0].elapsedMilliseconds;
+      show(0, true);
       lastTime = now;
       restartAt = null;
     }
@@ -427,7 +457,7 @@ function advance(now) {
   advancePosition(now);
   if (index === replay.packets.length - 1) {
     if (!loop.checked) { pause(); return; }
-    scene.weather.pause();
+    pausePresentation();
     restartAt = now + loopPauseMilliseconds;
   }
   animation = requestAnimationFrame(advance);
@@ -439,7 +469,10 @@ $('play').addEventListener('click', () => {
     if (restartAt === null) advancePosition(performance.now());
     pause(); return;
   }
-  if (index === replay.packets.length - 1) show(0);
+  if (index === replay.packets.length - 1) {
+    cursor = replay.packets[0].elapsedMilliseconds;
+    show(0, true);
+  } else show(index, true);
   lastTime = performance.now();
   speed = Number($('speed').value);
   $('play').textContent = '暫停';
@@ -491,6 +524,7 @@ room.addEventListener('change', () => {
   clearFollow();
   showFollowOptions();
   scene.preset('top', room.value);
+  scene.setAudioRoom(room.value);
   updateRoomEvents();
 });
 follow.addEventListener('change', () => {

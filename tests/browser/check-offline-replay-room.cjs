@@ -280,6 +280,85 @@ async function checkTransferResult(browser, html, reports) {
   console.log('PASS: sealed personal CSV, room seat receipt, and offline HTML agree on the transferred player and their health.');
 }
 
+async function checkOfflineWeatherAudio(browser, url) {
+  const page = await browser.newPage();
+  const requests = [];
+  page.on('request', r => { if (/^https?:/.test(r.url())) requests.push(r.url()); });
+  try {
+    // Observe the sources used by the actual Web Audio graph without replacing the decoder or audio nodes.
+    await page.addInitScript(() => {
+      window.weatherVoices = [];
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        const voice = { loop: this.loop, duration: this.buffer.duration,
+          hasSignal: this.buffer.getChannelData(0).some(sample => Math.abs(sample) > .001), stopped: false };
+        window.weatherVoices.push(voice);
+        const stop = this.stop.bind(this);
+        this.stop = (...times) => { voice.stopped = true; return stop(...times); };
+        return start.apply(this, args);
+      };
+    });
+    await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+    await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+    await page.goto(url);
+    const clip = fixture(), first = clip.packets[0];
+    clip.packets = [140, 150, 160, 170, 180, 181, 182].map((tick, i) => ({
+      ...first, sequence: 10 + i, elapsedMilliseconds: 1000 + 500 * i, weather: 'Storm', lightning: i < 5,
+      frame: { ...first.frame, tick, night: true, visibility: 'Storm' }
+    }));
+    clip.endFrame = clip.packets.at(-1).sequence;
+    const control = name => page.locator('#player-replay-' + name);
+    const open = () => control('file').setInputFiles({ name: 'weather.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(clip)) });
+    await open();
+    await control('view').waitFor();
+    assert.equal(await control('sound').getAttribute('aria-pressed'), 'false');
+    await control('sound').click();
+    await control('sound').filter({ hasText: '音效：開啟' }).waitFor();
+    assert.equal(await page.evaluate(() => window.weatherVoices.length), 0);
+    await control('room').selectOption('5');
+    await control('play').evaluate(b => b.click());
+    const voices = () => page.evaluate(() => window.weatherVoices);
+    assert.deepEqual(await voices(), [{ loop: true, duration: 4, hasSignal: true, stopped: false }]);
+    for (let i = 0; i < 4; i++) await page.clock.fastForward(510);
+    assert.equal(await control('room').inputValue(), '5');
+    assert.match(await control('weather').innerText(), /暴風雨.*夜晚.*雷電開啟/);
+    assert.deepEqual((await voices())[1], { loop: false, duration: 4, hasSignal: true, stopped: false });
+    await page.clock.fastForward(510);
+    assert.deepEqual((await voices()).map(v => v.stopped), [false, true]);
+    await control('play').evaluate(b => b.click());
+    assert.deepEqual((await voices()).map(v => v.stopped), [true, true]);
+    clip.header.environmentVersion = 0;
+    Object.assign(clip.header, { combatAudioVersion: 1, enemyFireVersion: 1, playerFireVersion: 1 });
+    clip.packets = clip.packets.map((p, i) => ({ ...p, frame: { ...p.frame,
+      players: first.frame.players.map((actor, j) => {
+        const position = { x: j ? 28 : 19, y: 1.6, z: 0 };
+        return { ...actor, roomId: j ? 5 : 4, head: position, fireSequence: i ? 1 : 0,
+          fireTickPlusOne: i ? 151 : 0, fireOrigin: position, fireDirection: actor.forward, hasFireState: true };
+      }),
+    } }));
+    await open();
+    await control('sound').filter({ hasText: '音效：關閉' }).waitFor();
+    await control('room').selectOption('5');
+    await control('sound').click();
+    await control('sound').filter({ hasText: '音效：開啟' }).waitFor();
+    await control('play').evaluate(b => b.click());
+    await page.clock.fastForward(510);
+    const observation = await page.locator('#replay-canvas').evaluate(c => ({
+      count: c.dataset.combatAudioCount, last: JSON.parse(c.dataset.combatAudioLast || 'null')
+    }));
+    assert.equal(observation.count, '1');
+    assert.equal(observation.last.id, first.frame.players[1].id);
+    assert.ok((await voices()).at(-1).hasSignal);
+    clip.header.combatAudioVersion = 0;
+    await open();
+    await control('view').waitFor();
+    await control('sound').waitFor({ state: 'hidden' });
+    assert.deepEqual(requests, []);
+    console.log('PASS: file-only player decodes recorded audio, follows lightning, stops on pause and limits actor sounds to the selected room');
+  } finally { await page.close(); }
+}
+
 async function main() {
   const browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   try {
@@ -287,6 +366,7 @@ async function main() {
       await checkTransferResult(browser, process.argv[3], process.argv[4]);
       return;
     }
+    await checkOfflineWeatherAudio(browser, pathToFileURL(resolve(process.argv[2])).href);
     await checkBookmarks(browser, pathToFileURL(resolve(process.argv[2])).href);
     await checkVolumeContinuity(browser, resolve(process.argv[2]));
     await checkSparsePlayback(browser, pathToFileURL(resolve(process.argv[2])).href);

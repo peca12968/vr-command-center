@@ -2,6 +2,11 @@ import {CombatAudio} from './combat-audio.js';
 export class EnvironmentAudio {
   constructor(canvas) { this.canvas = canvas; this.enabled = false; this.epoch = 0; this.state = 'off'; this.level = 0; this.combat=new CombatAudio(this); }
   status(value) { this.state = value; this.canvas.dataset.weatherAudio = value; }
+  async readClip(context, name) {
+    const response = await fetch(new URL('./audio/' + name, import.meta.url), { signal: AbortSignal.timeout(10000), cache: 'no-store' });
+    if (!response.ok) throw new Error('Replay audio is unavailable');
+    return context.decodeAudioData(await response.arrayBuffer());
+  }
   async toggle() {
     if (this.enabled) { this.reset(); return; }
     const current = ++this.epoch; this.enabled = true; this.status('loading');
@@ -11,10 +16,7 @@ export class EnvironmentAudio {
       await this.combat.prepare(this.context);if(current!==this.epoch)return;
       this.gain ??= this.context.createGain(); this.gain.gain.value = .45;
       if (!this.analyser) { this.analyser = this.context.createAnalyser(); this.analyser.fftSize = 256; this.gain.connect(this.analyser); this.analyser.connect(this.context.destination); }
-      this.buffers ??= await Promise.all(['rain-loop.wav', 'thunder.wav'].map(async name => {
-        const response = await fetch(new URL('./audio/' + name, import.meta.url), { signal: AbortSignal.timeout(10000), cache: 'no-store' });
-        if (!response.ok) throw new Error('Weather audio is unavailable'); return this.context.decodeAudioData(await response.arrayBuffer());
-      }));
+      this.buffers ??= await Promise.all(['rain-loop.wav', 'thunder.wav'].map(name => this.readClip(this.context, name)));
       if (current !== this.epoch) return;
       this.status('on'); this.apply(this.level, false, false);
     } catch { if (current === this.epoch) { this.enabled = false; this.stop(); this.status('error'); } }

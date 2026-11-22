@@ -18,6 +18,19 @@ function replay(version, rooms) {
     startFrame: 10, endFrame: 11, header, packets };
 }
 
+test('validates recorded audio before playing later frames in a room export', () => {
+  const clip = replay(2, [3]);
+  Object.assign(clip.header, { combatAudioVersion: 1, playerFireVersion: 1, enemyFireVersion: 1 });
+  for (const packet of clip.packets) Object.assign(packet.frame.enemies[0], { fireSequence: 0, fireTickPlusOne: 0 });
+  assert.equal(readPlayerReplay(clip), clip);
+  const last = clip.packets.at(-1);
+  Object.assign(last.frame.enemies[0], { fireSequence: 1, fireTickPlusOne: last.frame.tick + 2, fireOrigin: point });
+  assert.throws(() => readPlayerReplay(clip), /音效紀錄/);
+  last.frame.enemies[0].fireTickPlusOne--;
+  delete last.frame.enemies[0].fireOrigin;
+  assert.throws(() => readPlayerReplay(clip), /音效紀錄/);
+});
+
 test('keeps original contiguous timing in both full and room player files', () => {
   for (const file of [replay(1, [1, 2, 3, 4, 5]), replay(2, [3])])
     assert.equal(readPlayerReplay(file), file);

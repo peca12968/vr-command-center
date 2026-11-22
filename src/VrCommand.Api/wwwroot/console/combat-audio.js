@@ -1,8 +1,14 @@
+export function validAudioObservation(tick, sequence, tickPlusOne) {
+  return Number.isSafeInteger(tick) && tick >= 0 && tick <= 1728000
+    && Number.isSafeInteger(sequence) && sequence >= 0
+    && Number.isSafeInteger(tickPlusOne) && tickPlusOne >= 0 && tickPlusOne <= tick + 1
+    && (sequence === 0) === (tickPlusOne === 0);
+}
+
 export class CombatAudioCursor {
   reset(){this.initialized=false;this.previousContinuous=false;this.tick=0;this.sequence=0;}
   advance(tick,phase,sequence,tickPlusOne,continuous){
-    if(!Number.isSafeInteger(tick)||tick<0||tick>1728000||!Number.isSafeInteger(sequence)||sequence<0||!Number.isSafeInteger(tickPlusOne)||tickPlusOne<0||tickPlusOne>tick+1
-      ||(sequence===0?tickPlusOne!==0:tickPlusOne===0)||!['Preparing','Running','Paused','Ended'].includes(phase))throw new Error('Invalid combat audio observation');
+    if(!validAudioObservation(tick,sequence,tickPlusOne)||!['Preparing','Running','Paused','Ended'].includes(phase))throw new Error('Invalid combat audio observation');
     const cue=!!this.initialized&&this.previousContinuous&&continuous&&phase==='Running'&&tick>=this.tick&&tick-this.tick<=10&&sequence>this.sequence&&tickPlusOne>0&&tick-(tickPlusOne-1)<=3;
     this.initialized=true;this.previousContinuous=continuous&&(phase==='Running'||phase==='Preparing');this.tick=tick;this.sequence=sequence;return cue;
   }
@@ -14,10 +20,8 @@ export class CombatAudio {
   load(header){this.pause();this.version=header.combatAudioVersion||0;this.cursors.clear();this.count=0;this.canvas.dataset.combatAudioCount='0';this.canvas.dataset.combatAudioVersion=String(this.version);}
   async prepare(context){
     if(this.version!==1||this.buffers)return;
-    this.loading??=Promise.all(['rifle-shot-v1.wav','pistol-shot-v1.wav'].map(async name=>{
-      const r=await fetch(new URL('./audio/'+name,import.meta.url),{signal:AbortSignal.timeout(10000),cache:'no-store'});
-      if(!r.ok)throw new Error('Combat audio unavailable');return context.decodeAudioData(await r.arrayBuffer());
-    })).then(b=>{this.buffers=b;}).catch(e=>{this.loading=null;throw e;});
+    this.loading??=Promise.all(['rifle-shot-v1.wav','pistol-shot-v1.wav'].map(name=>this.host.readClip(context,name)))
+      .then(b=>{this.buffers=b;}).catch(e=>{this.loading=null;throw e;});
     await this.loading;
   }
   show(frame,camera,room,continuous){

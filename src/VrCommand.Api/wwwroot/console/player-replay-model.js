@@ -1,5 +1,6 @@
 import { recordedPointInRoom } from './recorded-room.js';
 import { eventNames } from './world-event-names.js';
+import { validAudioObservation } from './combat-audio.js';
 
 export const MAX_REPLAY_BYTES = 8 * 1024 * 1024;
 export const MAX_REPLAY_FRAMES = 300;
@@ -58,6 +59,12 @@ function validateReplay(data, maxFrames) {
       && ['Clear', 'Fog', 'Storm'].includes(frame.visibility)
       && list(frame.players, 25) && list(frame.enemies, 100));
     if (scoped) require(!('observedSequence' in packet) && !('throughCombatSequence' in packet) && !('throughSequence' in frame));
+    if (header.combatAudioVersion === 1) {
+      for (const actor of [...frame.players, ...frame.enemies]) {
+        require(actor && validAudioObservation(frame.tick, actor.fireSequence, actor.fireTickPlusOne)
+          && (!actor.fireSequence || point(actor.fireOrigin)), '回放檔的角色音效紀錄不完整，請重新取得場館匯出的片段。');
+      }
+    }
     const actors = new Set();
     for (const player of frame.players) {
       const rig = player?.rig;

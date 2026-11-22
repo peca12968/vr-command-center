@@ -10,14 +10,18 @@ const defaultConsoleDirectory = fileURLToPath(new URL('../src/VrCommand.Api/wwwr
 const htmlNewlines = text => text.replace(/\r\n?/g, '\n');
 const hash = text => "'sha256-" + createHash('sha256').update(text).digest('base64') + "'";
 
-export async function packagePlayerReplay(output, consoleDirectory = defaultConsoleDirectory) {
+const defaultAudioDirectory = fileURLToPath(new URL('../clients/unity/Assets/VrCommand/Audio/', import.meta.url));
+export async function packagePlayerReplay(output, consoleDirectory = defaultConsoleDirectory, audioDirectory = defaultAudioDirectory) {
   const read = name => readFile(join(consoleDirectory, name), 'utf8');
+  const sounds = await Promise.all(['rain-loop.wav', 'thunder.wav', 'rifle-shot-v1.wav', 'pistol-shot-v1.wav']
+    .map(async name => [name, (await readFile(join(audioDirectory, name))).toString('base64')]));
   const [template, styles, license, bundle] = await Promise.all([
     read('player-replay.html'), read('console.css'), read('vendor/three/LICENSE'),
     build({
       entryPoints: [resolve(consoleDirectory, 'player-replay.js')],
       absWorkingDir: resolve(consoleDirectory),
       bundle: true,
+      define: { __VR_REPLAY_AUDIO__: JSON.stringify(Object.fromEntries(sounds)) },
       write: false,
       format: 'esm',
       platform: 'browser',
@@ -44,11 +48,11 @@ export async function packagePlayerReplay(output, consoleDirectory = defaultCons
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [output, sourceDirectory] = process.argv.slice(2);
-  if (process.argv.length > 4 || !output?.toLowerCase().endsWith('.html')) {
-    console.error('Usage: node scripts/package-player-replay.mjs <new-player-replay.html> [console-source-directory]');
+  const [output, sourceDirectory, audioDirectory] = process.argv.slice(2);
+  if (process.argv.length > 5 || !output?.toLowerCase().endsWith('.html')) {
+    console.error('Usage: node scripts/package-player-replay.mjs <new-player-replay.html> [console-source-directory] [audio-directory]');
     process.exitCode = 2;
   } else {
-    await packagePlayerReplay(output, sourceDirectory);
+    await packagePlayerReplay(output, sourceDirectory, audioDirectory);
   }
 }
