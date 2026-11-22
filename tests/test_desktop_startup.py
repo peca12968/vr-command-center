@@ -270,6 +270,7 @@ exit $LASTEXITCODE
                 windows_firewall.start_checked_windows_process([image], env=child_env)
 
             self.assertEqual(check.call_args.kwargs['env']['VR_COMMAND_UNATTENDED'], '1')
+            self.assertIn('-Unattended', check.call_args.args[0])
             self.assertEqual(launch.call_args.kwargs['env'], {'VR_COMMAND_UNATTENDED': '1', 'SET_BY_CALLER': 'value'})
             self.assertEqual(child_env['VR_COMMAND_UNATTENDED'], '0')
 

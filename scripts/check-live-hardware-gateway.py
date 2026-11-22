@@ -189,7 +189,7 @@ def run(args, api_command, api_cwd):
 
         def read(self, kind=None):
             frame = json.loads(self.lines.get(timeout=8))
-            assert kind is None or frame['kind'] == kind
+            assert kind is None or frame['kind'] == kind, f"Expected {kind}, received {frame.get('kind')}"
             return frame
 
         def reply(self, command='ack'):
@@ -1606,7 +1606,8 @@ def run(args, api_command, api_cwd):
 
                     reader = open_windows_status(share_delete=True)
                     assert reader.stdout.readline().strip()=='open'
-                    held_status = venue_status()[0]['status']
+                    # A status query can temporarily report a stale room while the reader starts.
+                    held_status = wait(refreshed, 'five current snapshots after the Windows reader opens')[0]['status']
                     fresh = wait(lambda:rows if (rows:=refreshed()) and rows[0]['status']['sequence']>held_status['sequence'] else None,
                                  'all five idle snapshots advance while Windows reader holds room 1 open')
                     old_snapshot, _ = reader.communicate(input='close\n',timeout=5)

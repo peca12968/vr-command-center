@@ -20,7 +20,7 @@ def require_silent_windows_launch(executable):
     try:
         result = subprocess.run(
             [powershell, '-NoLogo', '-NoProfile', '-NonInteractive', '-File', str(checker),
-             '-Executable', str(executable)],
+             '-Executable', str(executable), '-Unattended'],
             env={**os.environ, 'VR_COMMAND_UNATTENDED': '1'},
             creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, text=True, errors='replace', timeout=15,
         )
