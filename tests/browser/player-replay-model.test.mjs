@@ -110,6 +110,22 @@ test('validates saved event room assignments against their clip and uses them fo
   assert.throws(() => readPlayerReplay(full), /無法辨識/);
 });
 
+test('indexes a returning player in both rooms and assigns events to their recorded frame', () => {
+  const a = { id: actor, roomId: 1 }, moved = { ...a, roomId: 5 };
+  const peer = { id: 'peer', roomId: 5 };
+  const packets = [[a, peer], [], [peer, moved], [], [a]].map((players, i) => ({
+    frame: { players }, events: [{ playerId: actor, eventId: String(i), kind: 'PlayerDamaged' }]
+  }));
+  assert.deepEqual(playerReplayPlayers(packets), [
+    { ...a, number: 1 }, { ...peer, number: 1 }, { ...moved, number: 2 }
+  ]);
+  // The older format may lack the room for an event recorded after departure.
+  const frames = room => playerReplayEventFrames(packets, new Set(), room, { '1': 1 }).map(row => row.index);
+  assert.deepEqual(frames(1), [0, 1, 4]);
+  assert.deepEqual(frames(5), [2]);
+  assert.equal(playerReplayEventFrames(packets).length, 5);
+});
+
 test('finds saved source pauses and running recoveries without counting an operator pause', () => {
   const packets = [
     { frame: { phase: 'Paused' } },

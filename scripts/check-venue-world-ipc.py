@@ -679,6 +679,62 @@ def check_departed_clip(venue):
     return full
 
 
+def check_room_transfer_replay(venue, mission_id):
+    session = venue.request('/api/sessions', method='POST', status=201, body={
+        'missionId': mission_id, 'mode': 'Linked', 'roomIds': list(ROOMS)})
+    route = '/api/sessions/' + session['id']
+    traveller = str(uuid4())
+
+    def join(player, room):
+        return venue.request(route + '/players', method='POST', body={
+            'playerId': player, 'roomId': room, 'name': f'Player {room}', 'headset': 'Quest3'})
+
+    original = join(traveller, 1)['players'][0]
+    join(str(uuid4()), 3)
+    with ExitStack() as stack:
+        source = Publisher(venue, session, stack)
+        publish_destinations(venue, [source], 'Linked')
+
+        def observe(expected_room):
+            for room in (1, 5):
+                with venue.response(source.world + f'/watch?observerRoomId={room}', role=f'Room{room}') as live:
+                    assert next_event(live)[0] == 'header'
+                    kind, frame = next_event(live)
+                    packet = frame['packet']
+                    assert kind == 'frame' and packet['sequence'] == source.sequence
+                    assert [p['id'] for p in packet['frame']['players']] == ([traveller] if room == expected_room else [])
+
+        source.publish()
+        observe(1)
+        with venue.response(route + '/players/' + traveller, method='DELETE', admission=original['admissionId'], status=204):
+            pass
+        source.state = venue.request(route)
+        source.publish()
+        observe(None)
+        source.state = join(traveller, 5)
+        replacement, = [p for p in source.state['players'] if p['id'] == traveller]
+        assert replacement['admissionId'] != original['admissionId']
+        source.publish()
+        observe(5)
+        venue.phase('Begin', 'begin')
+        source.state = venue.request(route)
+        source.publish(damage=True)
+        venue.phase('End', 'end')
+        source.state = venue.request(route)
+        source.publish()
+        source.seal()
+    clip = source.world + '/clips/' + str(uuid4())
+    venue.request(clip, method='PUT', body={'name': 'Room transfer', 'streamId': source.stream_id, 'startFrame': 1, 'endFrame': 5})
+    export = clip + '/player-replay.json'
+    full = venue.request(export)
+    for room in (None, 1, 5):
+        data = full if room is None else venue.request(export + f'?roomId={room}')
+        assert [[p['roomId'] for p in packet['frame']['players'] if p['id'] == traveller] for packet in data['packets']] == [
+            [current] if current is not None and room in (None, current) else [] for current in (1, None, 5, 5, 5)]
+        assert [p['sequence'] for p in data['packets'] for e in p['events'] if e['playerId'] == traveller] == ([] if room == 1 else [4])
+    return export, full
+
+
 def check_after_restart(venue, result):
     clips = {}
     assert venue.request('/api/sessions') == []
@@ -913,6 +969,7 @@ def main():
     parser.add_argument('--work-root', required=True, type=Path, help='Short existing Windows folder for temporary isolated data')
     parser.add_argument('--report', type=Path, help='New path for a JSON verification report')
     parser.add_argument('--departed-clip', type=Path, help='New output file for the verified synthetic player clip')
+    parser.add_argument('--transfer-clip', type=Path, help='New output file for the verified linked-room transfer clip')
     parser.add_argument('--environment-clips', type=Path, help='New directory for the six verified replay exports')
     parser.add_argument('--segmented-replay-exports', type=Path, help='Also export and verify a dense 301-frame player ZIP for two scopes')
     parser.add_argument('--volume-exports', type=Path, help='Verify full coverage beyond player frame and byte limits')
@@ -927,9 +984,11 @@ def main():
         with venue.start():
             results = [check_mode(venue, mode) for mode in ('Linked', 'Independent')]
             departed_clip = check_departed_clip(venue)
+            transfer_route, transfer_clip = check_room_transfer_replay(venue, departed_clip['missionId'])
             handoffs = [check_headset_handoff(venue, mode) for mode in ('Linked', 'Independent')]
         with venue.start():
             clips = {}
+            assert venue.request(transfer_route) == transfer_clip
             for handoff in handoffs:
                 closure = venue.request('/api/venue/closure/' + handoff['closureRequestId'])
                 archived, = [row for row in closure['batch']['sessions'] if row['sessionId'] == handoff['sessionId']]
@@ -950,6 +1009,7 @@ def main():
                    'transport': 'Windows AF_UNIX', 'restarted': True, 'tcpListeners': 0, 'udpEndpoints': 0, 'activeSessions': 0,
                    'scope': 'Synthetic tracked poses and combat using packaged management API, real WebSocket and SSE'}
     summary['verifiedDepartedEventRooms'] = len(departed_clip['eventRooms'])
+    summary['roomTransferFrames'] = len(transfer_clip['packets'])
     summary['headsetHandoffs'] = handoffs
     if segmented:
         summary['segmentedReplay'] = segmented
@@ -966,6 +1026,9 @@ def main():
     if args.departed_clip:
         with args.departed_clip.open('x', encoding='utf-8') as output:
             json.dump(departed_clip, output)
+    if args.transfer_clip:
+        with args.transfer_clip.open('x', encoding='utf-8') as output:
+            json.dump(transfer_clip, output)
     if args.report:
         with args.report.open('x', encoding='utf-8') as output:
             json.dump(summary, output, indent=2)

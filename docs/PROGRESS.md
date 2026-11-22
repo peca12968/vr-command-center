@@ -1,5 +1,11 @@
 # 開發進度
 
+## 2026-11-22 玩家跨房後的跟隨與事件回放
+
+修正玩家回放只索引首次出現房間的問題。現在玩家離開第一房並在第五房重新入場後，兩房都能選到同一位玩家，全場清單保留一列。房內編號依各房首次出現順序分配。舊片段中無從判定房號的事件仍可在全場查看。 [離線播放器](../artifacts/replay-room-transfer/VRCommand-Replay.html) · [操作方式](WORLD_RECORDING.md#讓玩家開啟回放)
+
+以現場版 0.31.310 管理服務建立五房聯線場次，模擬一位玩家第 1 格在第一房、第 2 格已離場、第 3 格從第五房入場、第 4 格收到事件、第 5 格結束。兩房的即時觀戰資料、分房匯出與全場錄影逐格吻合，服務重啟後亦能讀回相同片段。Chromium 從本機開啟播放器與匯出檔，實測跟隨與事件跳格，未發出 HTTP 請求。144 項模型測試通過。驗證使用模擬姿態，本輪交付獨立 HTML 播放器，未重新封裝場館套件。 [範例錄影](../artifacts/replay-room-transfer/transfer.json) · [管理服務結果](../artifacts/replay-room-transfer/venue.json) · [播放器驗證](../artifacts/replay-room-transfer/export-browser.log)
+
 ## 2026-11-22 準備場多人進出時保留原位追蹤
 
 五房聯線測試重現了同一批名冊更新含離場與換座時，遊戲端會清除其他玩家位置的問題。現在重建準備場名冊時，玩家、房間、座位及入場資格四者相符才沿用姿態、連線與原有追蹤期限。換座玩家從新座位起點報到，新加入的玩家等待自己的第一筆姿態。單房五席及五房 25 席都驗證了原位玩家的位置、朝向、連線及逾時狀態。 [修正前紀錄](../artifacts/roster-tracking-continuity/before-checks.log) · [修正後紀錄](../artifacts/roster-tracking-continuity/after-checks.log)

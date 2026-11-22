@@ -88,15 +88,19 @@ function indexFollowedFrames() {
 
 function showFollowOptions(previousPlayer = '') {
   const selectedRoom = room.value;
-  const options = replayPlayers.filter(player => selectedRoom === 'all' || player.roomId === Number(selectedRoom));
-  follow.replaceChildren(new Option('不跟隨', ''), ...options.map(({ id, roomId, number }) =>
-    new Option(`房間 ${roomId} · 玩家 ${number}`, id)));
-  follow.disabled = options.length === 0;
-  if (options.some(player => player.id === previousPlayer)) follow.value = previousPlayer;
+  const labels = new Map();
+  for (const { id, roomId, number } of replayPlayers) {
+    if (selectedRoom !== 'all' && roomId !== Number(selectedRoom)) continue;
+    const label = `房間 ${roomId} · 玩家 ${number}`;
+    labels.set(id, labels.has(id) ? labels.get(id) + '／' + label : label);
+  }
+  follow.replaceChildren(new Option('不跟隨', ''), ...Array.from(labels, ([id, label]) => new Option(label, id)));
+  follow.disabled = labels.size === 0;
+  if (labels.has(previousPlayer)) follow.value = previousPlayer;
   indexFollowedFrames();
   updateFollow(index);
   if (previousPlayer && !follow.value) followStatus.textContent = '上一冊跟隨的玩家沒有在本冊出現。';
-  else if (!follow.value) followStatus.textContent = options.length ? '' : '這個範圍沒有玩家。';
+  else if (!follow.value) followStatus.textContent = labels.size ? '' : '這個範圍沒有玩家。';
 }
 
 function updateRoomEvents() {
@@ -104,6 +108,8 @@ function updateRoomEvents() {
   const ids = replay.header.roomIds.length > 1 && room.value !== 'all'
     ? new Set(replayPlayers.filter(player => player.roomId === Number(room.value)).map(player => player.id))
     : null;
+  // Older exports can omit the event room for an absent player. Only infer it for a single-room identity.
+  if (ids) for (const player of replayPlayers) if (player.roomId !== Number(room.value)) ids.delete(player.id);
   eventFrames = playerReplayEventFrames(replay.packets, ids, Number(room.value), replay.eventRooms);
   filterEvents();
 }

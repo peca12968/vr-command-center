@@ -136,27 +136,27 @@ export function sourcePaused(packet) {
 }
 
 export function playerReplayPlayers(packets) {
-  const players = new Map();
-  const roomCounts = new Map();
+  const rooms = new Map();
   for (const { frame } of packets) {
     for (const { id, roomId } of frame.players) {
+      if (!rooms.has(roomId)) rooms.set(roomId, new Map());
+      const players = rooms.get(roomId);
       if (players.has(id)) continue;
-      const number = (roomCounts.get(roomId) ?? 0) + 1;
-      roomCounts.set(roomId, number);
-      players.set(id, { id, roomId, number });
+      players.set(id, { id, roomId, number: players.size + 1 });
     }
   }
-  return [...players.values()].sort((left, right) => left.roomId - right.roomId || left.number - right.number);
+  return [...rooms.keys()].sort((a, b) => a - b).flatMap(room => [...rooms.get(room).values()]);
 }
 
-export function playerReplayEventFrames(packets, playerIds = null, roomId = null, eventRooms = {}) {
+export function playerReplayEventFrames(packets, singleRoomPlayers = null, roomId = null, eventRooms = {}) {
   const frames = [];
   for (const [index, packet] of packets.entries()) {
     const counts = {};
     for (const { kind, playerId, eventId } of packet.events) {
-      if (playerIds) {
-        const savedRoom = Object.hasOwn(eventRooms, eventId) ? eventRooms[eventId] : undefined;
-        if (savedRoom !== undefined ? savedRoom !== roomId : !playerIds.has(playerId)) continue;
+      if (singleRoomPlayers) {
+        const savedRoom = Object.hasOwn(eventRooms, eventId) ? eventRooms[eventId]
+          : packet.frame.players.find(player => player.id === playerId)?.roomId;
+        if (savedRoom !== undefined ? savedRoom !== roomId : !singleRoomPlayers.has(playerId)) continue;
       }
       if (typeof kind === 'string' && Object.hasOwn(eventNames, kind)) counts[kind] = (counts[kind] || 0) + 1;
     }
