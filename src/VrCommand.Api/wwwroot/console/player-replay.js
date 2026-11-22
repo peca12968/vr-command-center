@@ -279,6 +279,16 @@ async function openReplay(files, embeddedInfo = null, direction = null) {
     const scope = candidate.roomId === undefined ? '' : ` · 僅房間 ${candidate.roomId}`;
     const revision = replay.missionId ? ` · 任務版本 ${replay.missionId}` : '';
     $('source').textContent = `${candidate.missionName}${revision} · ${source}${scope} · 原畫格 ${candidate.startFrame}–${candidate.endFrame}`;
+    const phaseOptions = [];
+    const phaseChangedAtStart = previousTail && previousTail.frame.phase !== candidate.packets[0].frame.phase;
+    for (const [i, packet] of candidate.packets.entries()) {
+      if (i > 0 && candidate.packets[i - 1].frame.phase === packet.frame.phase) continue;
+      const label = sourcePaused(packet) ? '遊戲來源暫停' : phaseNames[packet.frame.phase];
+      const prefix = i === 0 ? (phaseChangedAtStart ? '換冊時變更 · ' : '本段首格 · ') : '';
+      phaseOptions.push(new Option(`第 ${packet.sequence} 格 · ${prefix}${label}`, i));
+    }
+    $('phase').replaceChildren(new Option('選擇階段畫格', ''), ...phaseOptions);
+    $('phase-field').hidden = phaseOptions.length === 1 && !phaseChangedAtStart;
     const transitions = sourceTransitions(candidate.packets, previousTail);
     $('transition').replaceChildren(new Option('跳到畫格', ''), ...transitions.map(({ index, suspended }) =>
       new Option(`第 ${candidate.packets[index].sequence} 格 · ${suspended ? '遊戲來源暫停' : '遊戲來源恢復'}`, index)));
@@ -455,7 +465,7 @@ $('activity-seek').addEventListener('submit', event => {
   activitySeconds.focus();
 });
 timeline.addEventListener('input', () => openFrame(Number(timeline.value)));
-for (const select of [$('transition'), $('environment'), $('segment')]) {
+for (const select of [$('phase'), $('transition'), $('environment'), $('segment')]) {
   select.addEventListener('change', () => {
     if (select.value !== '') openFrame(Number(select.value));
     select.value = '';

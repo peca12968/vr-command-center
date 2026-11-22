@@ -188,6 +188,7 @@ async function checkVolumeContinuity(browser, templatePath) {
     }
     await choose(13, nextPackets);
     assert.match(await field('frame').innerText(), /第 13 格/);
+    assert.match(await field('phase').locator('option[value="0"]').innerText(), /第 13 格 · 換冊時變更 · 執行中/);
     assert.equal(await camera(), initialCamera);
     assert.ok(await field('environment-field').isVisible(), 'Show the storm that starts on the first frame of the next volume');
     assert.match(await field('environment').locator('option[value="0"]').innerText(), /第 13 格.*暴風雨.*夜晚.*雷電開啟/);
@@ -209,6 +210,8 @@ async function checkVolumeContinuity(browser, templatePath) {
     assert.match(await field('message').innerText(), /本冊前一格/);
     await choose(10, firstPackets, 'previous-file', null);
     assert.match(await field('frame').innerText(), /第 12 格/);
+    assert.match(await field('phase').locator('option[value="0"]').innerText(), /第 10 格 · 本段首格 · 執行中/);
+    assert.match(await field('phase').locator('option[value="2"]').innerText(), /第 12 格 · 遊戲來源暫停/);
     assert.equal(await field('room').inputValue(), '5');
     assert.equal(await field('follow').inputValue(), player.id);
     assert.ok(await field('previous').isHidden(), 'Retain the known clip start when reading an older volume');
@@ -273,6 +276,15 @@ async function main() {
     assert.equal(await activity.getAttribute('max'), '5.5');
     await control('room').selectOption('5');
     await control('follow').selectOption(clip.packets[1].frame.players[0].id);
+    const phaseMenu = control('phase');
+    assert.deepEqual(await phaseMenu.locator('option').allTextContents(),
+      ['選擇階段畫格', '第 10 格 · 本段首格 · 執行中', '第 12 格 · 已暫停', '第 13 格 · 執行中']);
+    for (const i of [2, 3, 0]) {
+      await phaseMenu.selectOption(String(i));
+      assert.match(await control('frame').innerText(), new RegExp('第 ' + (10 + i) + ' 格'));
+      assert.equal(await control('room').inputValue(), '5');
+      assert.equal(await control('follow').inputValue(), clip.packets[1].frame.players[0].id);
+    }
     for (const [target, sequence] of [['5.5', 13], ['5.05', 11], ['5.10', 13], ['5', 10], ['4', 10], ['6', 10]]) {
       await activity.fill(target);
       await activity.press('Enter');
@@ -282,6 +294,7 @@ async function main() {
     }
     await load();
     assert.ok(await control('activity-seek').isHidden());
+    assert.ok(await control('phase-field').isHidden());
     console.log('PASS: recorded activity time, paused duplicate ticks, sparse samples, clip boundaries and legacy files');
     assert.ok(await control('environment-field').isHidden());
     assert.equal(await control('event-count').innerText(), '2 個事件畫格');
