@@ -50,6 +50,49 @@ async function checkPlacementDragOwnership(page) {
   }
 }
 
+async function checkMovementSteps(page) {
+  const input = id => page.locator('#' + id);
+  const map = input('layout-map'), step = input('prop-step');
+  const position = async () => [await input('prop-x').inputValue(), await input('prop-z').inputValue()];
+  async function drag(from, to) {
+    await map.scrollIntoViewIfNeeded();
+    const [start, end] = await map.evaluate((svg, points) => points.map(([x, z]) => {
+      const p = new DOMPoint(x, -z).matrixTransform(svg.getScreenCTM());
+      return { x: p.x, y: p.y };
+    }), [from, to]);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 4 });
+    await page.mouse.up();
+  }
+  assert.equal(await step.inputValue(), '0.5');
+  const status = await input('draft-status').innerText();
+  const history = await input('prop-history-status').innerText();
+  await step.selectOption('0.1');
+  assert.equal(await input('draft-status').innerText(), status);
+  assert.equal(await input('prop-history-status').innerText(), history);
+  await drag([-3, 2], [-2.8, 2.4]);
+  assert.deepEqual(await position(), ['-2.8', '2.4']);
+  await input('undo-prop').click();
+  assert.deepEqual(await position(), ['-3', '2']);
+  await step.selectOption('1');
+  await input('redo-prop').click();
+  assert.deepEqual(await position(), ['-2.8', '2.4']);
+  await drag([-2.8, 2.4], [-3.3, 1.8]);
+  assert.deepEqual(await position(), ['-3', '2']);
+  await map.press('ArrowUp');
+  assert.deepEqual(await position(), ['-3', '3']);
+  await input('undo-prop').click();
+  await input('undo-prop').click();
+  await step.selectOption('0.1');
+  await map.press('ArrowLeft');
+  assert.deepEqual(await position(), ['-2.9', '2.4']);
+  await input('prop-x').fill('-2.875');
+  await input('prop-x').blur();
+  await map.press('ArrowRight');
+  assert.deepEqual(await position(), ['-2.775', '2.4']);
+}
+
 module.exports = async function missionPlacementPrecision({ context, api, tokens, base }) {
   const page = await context.newPage();
   const input = id => page.locator('#' + id);
@@ -163,6 +206,16 @@ module.exports = async function missionPlacementPrecision({ context, api, tokens
     assert.equal(await compare(), 0);
     await input('launch-compared-version').click();
     assert.equal(await input('launch-preview').getAttribute('data-mission-id'), touchRevision);
-    return touchRevision;
+    await input('tab-missions').click();
+    await checkMovementSteps(page);
+    await input('save-revision').click();
+    await page.waitForFunction(previous => document.querySelector('#mission-version').value !== previous
+      && document.querySelector('#draft-status').textContent.startsWith('已儲存於'), touchRevision);
+    const fineRevision = await input('mission-version').inputValue();
+    const fineProps = (await api('/missions/' + fineRevision)).definition.props;
+    assert.deepEqual(fineProps, [revised, { ...moved, position: { x: -2.775, y: 0, z: 2.4 } }]);
+    assert.deepEqual((await api('/missions/' + touchRevision)).definition.props, touchProps);
+    assert.equal(await compare(), 0);
+    return fineRevision;
   } finally { await page.close(); }
 };

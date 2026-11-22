@@ -3033,7 +3033,14 @@ function addProp(assetId) {
   editProp(() => { state.props.push({ assetId, position: { x: 0, y: 0, z: 0 }, yawDegrees: 0 }); state.prop = state.props.length - 1; });
 }
 function mapCoordinate(value) { return Math.max(-10, Math.min(10, value)); }
-function dragCoordinate(value) { return Math.round(mapCoordinate(value) * 2) / 2; }
+function stepsPerMetre() { return 1 / Number($('prop-step').value); }
+function dragCoordinate(value, scale) { return Math.round(mapCoordinate(value) * scale) / scale; }
+function nudgeCoordinate(value, direction, scale) {
+  if (direction === 0) return value;
+  const scaled = value * scale;
+  const next = Number.isInteger(scaled) ? (scaled + direction) / scale : value + direction / scale;
+  return mapCoordinate(next);
+}
 function moveProp(x, z) {
   const prop = state.props[state.prop];
   if (!prop || !editable() || (prop.position.x === x && prop.position.z === z)) return;
@@ -3059,7 +3066,8 @@ $('layout-map').addEventListener('pointermove', event => {
   if (event.pointerId !== dragPointer) return;
   if (!(event.buttons & 1)) { finishPropGesture(); return; }
   const point = mapPoint(event);
-  moveProp(dragCoordinate(point.x + offset.x), dragCoordinate(point.z + offset.z));
+  const scale = stepsPerMetre();
+  moveProp(dragCoordinate(point.x + offset.x, scale), dragCoordinate(point.z + offset.z, scale));
 });
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('layout-map').addEventListener(type, event => {
   if (event.pointerId === dragPointer) finishPropGesture();
@@ -3075,7 +3083,7 @@ $('layout-map').addEventListener('keydown', event => {
   if (dragPointer !== null) return;
   const target = event.target.closest('[data-index]');
   if ((event.key === 'Enter' || event.key === ' ') && target) { event.preventDefault(); state.prop = Number(target.dataset.index); renderProps(); $('layout-map').focus(); return; }
-  const directions = { ArrowLeft: [-.5, 0], ArrowRight: [.5, 0], ArrowUp: [0, .5], ArrowDown: [0, -.5] }, delta = directions[event.key];
+  const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }, delta = directions[event.key];
   if (!delta || event.ctrlKey || event.metaKey || event.altKey || !editable()) return;
   const index = target ? Number(target.dataset.index) : state.prop;
   const prop = state.props[index];
@@ -3089,7 +3097,8 @@ $('layout-map').addEventListener('keydown', event => {
   }
   beginPropGesture();
   const { x, z } = prop.position;
-  moveProp(delta[0] ? mapCoordinate(x + delta[0]) : x, delta[1] ? mapCoordinate(z + delta[1]) : z);
+  const scale = stepsPerMetre();
+  moveProp(nudgeCoordinate(x, delta[0], scale), nudgeCoordinate(z, delta[1], scale));
 });
 $('undo-prop').addEventListener('click', () => travelProps(true));
 $('redo-prop').addEventListener('click', () => travelProps(false));
@@ -3446,7 +3455,7 @@ $('remove-prop').addEventListener('click', () => { if (state.prop >= 0) editProp
 for (const type of ['input', 'change']) $('mission-form').addEventListener(type, event => {
   if (loadedText && event.target.id === 'draft-name') loadedText.name = null;
   if (loadedText && event.target.id === 'draft-briefing') loadedText.briefing = null;
-  if (!['layout-session-mode', 'prop-select', 'draft-layout-show-clearance'].includes(event.target.id)
+  if (!['layout-session-mode', 'prop-select', 'prop-step', 'draft-layout-show-clearance'].includes(event.target.id)
     && !event.target.closest('#prop-copy-panel, #prop-move-panel')) dirtyDraft();
 });
 $('layout-session-mode').addEventListener('change', () => placement.scheduleDraft());
