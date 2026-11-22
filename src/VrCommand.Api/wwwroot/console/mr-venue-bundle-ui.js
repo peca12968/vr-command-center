@@ -1,4 +1,5 @@
 import { roomTicketDestination } from './readiness-ui.js';
+import { hexDigestToBase64, verifyBlobSha256 } from './file-integrity.js';
 
 const rooms = [1, 2, 3, 4, 5];
 const guidance = {
@@ -23,6 +24,7 @@ function destinationProblem(destination) {
 export function mountMrVenueBundle(state, api, download, ticketDestination) {
   const $ = name => document.getElementById('mr-venue-' + name);
   const panel = $('panel'), form = $('form'), submit = $('submit'), status = $('status'), size = $('size');
+  const batch = $('batch');
   const rows = rooms.map(roomId => {
     const label = document.createElement('label'), input = document.createElement('input');
     const caption = document.createElement('span');
@@ -57,7 +59,7 @@ export function mountMrVenueBundle(state, api, download, ticketDestination) {
 
   function reset() {
     generation++; pending = false; target = roster = '';
-    panel.hidden = true; status.textContent = '';
+    panel.hidden = true; status.textContent = ''; batch.value = '';
     for (const { input } of rows) input.value = '';
   }
 
@@ -69,6 +71,7 @@ export function mountMrVenueBundle(state, api, download, ticketDestination) {
     panel.hidden = false;
     $('topology').textContent = current.topology === 'Linked' ? '五房合併場次' : '五個獨立場次';
     const locked = state().busy || !!state().pending || pending;
+    batch.disabled = locked || !current.entries.every(entry => /^[a-f0-9]{64}$/.test(entry.hash ?? ''));
     size.disabled = locked;
     let endpointsReady = true;
     for (const [index, { roomId, input, caption }] of rows.entries()) {
@@ -85,6 +88,39 @@ export function mountMrVenueBundle(state, api, download, ticketDestination) {
   }
 
   size.addEventListener('change', update);
+
+  batch.addEventListener('change', async () => {
+    const current = plan(), files = Array.from(batch.files);
+    batch.value = '';
+    if (!current || batch.disabled || !files.length) return;
+    if (files.length !== rooms.length || files.some(file => !file.size || file.size > 16384)) {
+      status.textContent = '請選擇五份校正 JSON，每房一份，每份上限 16 KiB。'; return;
+    }
+    const request = ++generation;
+    const applies = () => generation === request && plan()?.target === current.target;
+    pending = true; update(); status.textContent = '正在比對五房校正檔…';
+    try {
+      const selected = new Map();
+      for (const file of files) {
+        const roomId = JSON.parse(await file.text())?.roomId;
+        if (!rooms.includes(roomId)) throw Error('有檔案缺少有效房號。');
+        if (selected.has(roomId)) throw Error(`房間 ${roomId} 有兩份檔案，請每房選一份。`);
+        const hash = current.entries[roomId - 1].hash;
+        try { await verifyBlobSha256(file, hexDigestToBase64(hash)); }
+        catch { throw Error(`房間 ${roomId} 的檔案與本場鎖定的原始檔不符。`); }
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        selected.set(roomId, transfer.files);
+      }
+      if (!applies()) return;
+      for (const { roomId, input } of rows) input.files = selected.get(roomId);
+      status.textContent = '已依房號填入五份鎖定的校正檔。';
+    } catch (error) {
+      if (applies()) status.textContent = error instanceof SyntaxError ? '請選擇五份有效的校正 JSON。' : error.message;
+    } finally {
+      if (generation === request) { pending = false; update(); }
+    }
+  });
 
   form.addEventListener('submit', async event => {
     event.preventDefault();

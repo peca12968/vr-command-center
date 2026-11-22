@@ -176,7 +176,8 @@ module.exports = async ({ context, api, tokens, base, root, directory, screensho
         const missing = await post(request, 409);
         assert.equal(missing.code, 'venue-endpoint-missing');
       }
-      await login('Master'); await panel.waitFor(); await upload(files);
+      await login('Master'); await panel.waitFor();
+      await require('./mr-calibration-batch.cjs')(page, files);
       if (topology === 'Linked') {
         const waiting = panel.locator('label').filter({ hasText: '尚未公布端點' });
         await waiting.first().waitFor();
