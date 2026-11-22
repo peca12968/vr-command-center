@@ -58,6 +58,7 @@ namespace VrCommand.Unity.Tests
             var quest = openXR.GetFeature<MetaQuestFeature>();
             Assert.IsTrue(quest.enabled); Assert.IsFalse(quest.ForceRemoveInternetPermission);
             Assert.IsTrue(openXR.GetFeature<OculusTouchControllerProfile>().enabled);
+            Assert.IsTrue(openXR.GetFeature<MetaQuestTouchPlusControllerProfile>().enabled);
             Assert.IsNotNull(UnityEngine.Rendering.GraphicsSettings.defaultRenderPipeline);
             Assert.AreEqual(AndroidArchitecture.ARM64, PlayerSettings.Android.targetArchitectures);
         }
@@ -71,6 +72,7 @@ namespace VrCommand.Unity.Tests
             Assert.IsInstanceOf<OpenXRLoader>(desktop.AssignedSettings.activeLoaders[0]);
             var openXR = OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Standalone);
             Assert.IsTrue(openXR.GetFeature<OculusTouchControllerProfile>().enabled);
+            Assert.IsTrue(openXR.GetFeature<MetaQuestTouchPlusControllerProfile>().enabled);
             Assert.IsTrue(openXR.GetFeature<HTCViveControllerProfile>().enabled);
             Assert.IsTrue(openXR.GetFeature<ViveFocus3ControllerProfile>().enabled);
             Assert.IsFalse(openXR.GetFeature<MetaQuestFeature>()?.enabled ?? false);

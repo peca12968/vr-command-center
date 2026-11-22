@@ -37,6 +37,7 @@ namespace VrCommand.Unity.Tests
             try
             {
                 AssertStockAimBinding<OculusTouchControllerProfile.OculusTouchController>("VrCommandQuestAimTest");
+                AssertStockAimBinding<MetaQuestTouchPlusControllerProfile.QuestTouchPlusController>("VrCommandQuestPlusAimTest");
                 AssertStockAimBinding<HTCViveControllerProfile.ViveController>("VrCommandViveAimTest");
             }
             finally

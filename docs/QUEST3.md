@@ -1,5 +1,7 @@
 # Quest 3 接入與工具鏈
 
+遊戲工程 0.50.13（Android 版本碼 78）在 Android 獨立執行與 Windows 玩家端都啟用 Meta Quest Touch Plus 互動設定，並保留 Oculus Touch。Windows 端另保留 VIVE Focus 3 控制器設定，供相容的 PC 串流環境使用。場館包 0.31.312 內的遊戲為 0.50.12，更新 Touch Plus 設定後的 Windows 玩家及 APK 仍待建置與實機驗收。 [Unity Touch Plus 設定](https://docs.unity3d.com/Packages/com.unity.xr.openxr@1.19/api/UnityEngine.XR.OpenXR.Features.Interactions.MetaQuestTouchPlusControllerProfile.html)
+
 混用 Quest 3 與 VIVE 的場館，可在接上頭盔前，先用場館包的 `deploy-quest.ps1 -VenueBundle ... -RoomId ... -Seat ... -ManagementApi ... -CheckOnly` 核對單席。對 VR 或 VR／MR 混合房間包，工具會向主控讀取該席的頭盔配置；若登記為 VIVE，預檢即停止。省略 `-ManagementApi` 時只能離線檢查檔案。正式部署也會在安裝 APK 前、核對已安裝 APK 後，以及啟用連線設定前再次檢查當時的配置。
 
 單席 VR／MR 的連線檔須填寫頭盔可達的遊戲伺服器 IP。部署、部署預檢、單席追蹤核對及票券更新會先檢查此位址。若原場次已公布 `127.0.0.1`，請在新場次公布遊戲伺服器的場館 IP，再由主控配票。同一來源公布後的位址固定。主控在自己電腦上使用的 `-ManagementApi` 可繼續指向本機。

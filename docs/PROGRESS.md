@@ -1,5 +1,11 @@
 # 開發進度
 
+## 2026-11-22 Quest 3 Touch Plus 控制器設定
+
+核對場館包 0.31.312 內的 Windows 玩家與 Quest APK，在兩份 0.50.12 序列化設定中找到已啟用的 Oculus Touch 與未啟用的 Touch Plus。Windows 玩家同時含已啟用的 VIVE Focus 3 設定。遊戲工程更新為 0.50.13（Android 版本碼 78），兩平台的 OpenXR 設定清單與建置入口均啟用 Touch Plus。 [設定比對](../artifacts/touch-plus-05013/settings.json) · [Quest 接入說明](QUEST3.md)
+
+已新增雙平台設定與 Touch Plus 右手姿態輸入繫結的 Editor 測試，使用原 Unity Roslyn 編譯器編譯建置工具及兩份測試組件成功。Windows 裝置清單未列出已連接的 Meta 或 HTC 頭盔，Editor 啟動查核也回報防火牆通知啟用。本次未執行 Editor 測試、未建置新版安裝檔，控制器追蹤與操作待實機驗收。 [編譯結果](../artifacts/touch-plus-05013/compiled.json)
+
 ## 2026-11-22 跨房玩家的逐格血量與最終戰績
 
 控制台 0.31.312 的網頁及離線播放器會在跟隨玩家時顯示該格房號、血量，以及有記錄的彈匣與備彈數。跨房、跳格及反向回看都從目前畫格取值，當格缺席時清除顯示。單檔範例中，玩家在第一房入場，第五房第 3 格血量 100，第 4 格降至 80。個人與第五房 CSV 均記載中彈 1 次、耗損 20。第一房的最終 CSV 只有場次列。關場後重新啟動服務再下載，報表逐位元組一致。 [離線示範](../artifacts/venue-player-state-031312/Replay.html) · [個人戰績](../artifacts/venue-player-state-031312/csv/player.csv) · [第五房戰績](../artifacts/venue-player-state-031312/csv/room-5.csv)

@@ -100,8 +100,8 @@ namespace VrCommand.Unity.Editor
         {
             PlayerSettings.companyName = "VR Command";
             PlayerSettings.productName = "VR Command Quest";
-            PlayerSettings.bundleVersion = "0.50.12";
-            PlayerSettings.Android.bundleVersionCode = 77;
+            PlayerSettings.bundleVersion = "0.50.13";
+            PlayerSettings.Android.bundleVersionCode = 78;
             PlayerSettings.insecureHttpOption = InsecureHttpOption.DevelopmentOnly;
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.vrcommand.quest");
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
@@ -126,37 +126,44 @@ namespace VrCommand.Unity.Editor
             }
             var openXR = ConfigureOpenXR(xr, BuildTargetGroup.Android, initializeOnStart: true);
             var quest = openXR.GetFeature<MetaQuestFeature>();
-            var controllers = openXR.GetFeature<OculusTouchControllerProfile>();
+            EnableTouchProfiles(openXR);
             var arSession = openXR.GetFeature<ARSessionFeature>();
             var passthrough = openXR.GetFeature<ARCameraFeature>();
             var composition = openXR.GetFeature<OpenXRCompositionLayersFeature>();
-            if (quest == null || controllers == null || arSession == null || passthrough == null || composition == null)
+            if (quest == null || arSession == null || passthrough == null || composition == null)
                 throw new BuildFailedException("Quest OpenXR feature profiles are missing.");
             quest.enabled = true;
             quest.ForceRemoveInternetPermission = false;
-            controllers.enabled = true;
             arSession.enabled = true;
             passthrough.enabled = true;
             composition.enabled = true;
             openXR.renderMode = OpenXRSettings.RenderMode.SinglePassInstanced;
             EditorUtility.SetDirty(quest);
-            EditorUtility.SetDirty(controllers);
             EditorUtility.SetDirty(arSession);
             EditorUtility.SetDirty(passthrough);
             EditorUtility.SetDirty(composition);
             var desktop = ConfigureOpenXR(xr, BuildTargetGroup.Standalone, initializeOnStart: false);
-            var touch = desktop.GetFeature<OculusTouchControllerProfile>();
+            EnableTouchProfiles(desktop);
             var vive = desktop.GetFeature<HTCViveControllerProfile>();
             var focus3 = desktop.GetFeature<ViveFocus3ControllerProfile>();
-            if (touch == null || vive == null || focus3 == null) throw new BuildFailedException("Windows OpenXR controller profiles are missing.");
-            touch.enabled = true;
+            if (vive == null || focus3 == null) throw new BuildFailedException("Windows OpenXR controller profiles are missing.");
             vive.enabled = true;
             focus3.enabled = true;
             desktop.renderMode = OpenXRSettings.RenderMode.SinglePassInstanced;
-            EditorUtility.SetDirty(touch);
             EditorUtility.SetDirty(vive);
             EditorUtility.SetDirty(focus3);
             EditorUtility.SetDirty(xr);
+        }
+
+        private static void EnableTouchProfiles(OpenXRSettings settings)
+        {
+            var touch = settings.GetFeature<OculusTouchControllerProfile>();
+            var plus = settings.GetFeature<MetaQuestTouchPlusControllerProfile>();
+            if (touch == null || plus == null) throw new BuildFailedException("Quest Touch controller profiles are missing.");
+            touch.enabled = true;
+            plus.enabled = true;
+            EditorUtility.SetDirty(touch);
+            EditorUtility.SetDirty(plus);
         }
 
         private static OpenXRSettings ConfigureOpenXR(XRGeneralSettingsPerBuildTarget xr, BuildTargetGroup target, bool initializeOnStart)
