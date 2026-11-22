@@ -1,5 +1,11 @@
 # 開發進度
 
+## 2026-11-22 離線玩家回放音效
+
+管理端 0.31.314 已封裝[五房場館包](../artifacts/offline-player-audio-031314/VRCommand-Venue-0.31.314.zip)與[單檔播放器](../artifacts/offline-player-audio-031314/VRCommand-Player-Replay.html)。播放器預設靜音，可在本機依任務畫格播放內嵌的雨聲、雷聲與角色事件音效。Chromium 以實際音訊節點驗證播放、暫停、關閉雷電與房間篩選。[播放器測試](../artifacts/offline-player-audio-031314/final-browser.log) · [25 項相關測試](../artifacts/offline-player-audio-031314/final-models.log)
+
+透過本機 IPC 驗證合併與獨立模式各 25 個模擬席位，管理服務重啟後取回一份五房合併及五份單房回放。封裝版播放器離線讀取六份匯出檔，逐一核對 24 格的天氣、日夜、雷電設定及雨量。場館包仍使用 Windows／Quest 遊戲 0.50.12，跨機 25 人及頭盔驗收待實機。[服務驗證](../artifacts/offline-player-audio-031314/venue-ipc.json) · [離線讀回](../artifacts/offline-player-audio-031314/packaged-browser.json)
+
 ## 2026-11-22 操作員關閉閃電時即停雷聲
 
 管理端 0.31.313 已封裝到 [五房場館包](../artifacts/weather-audio-031313/VRCommand-Venue-0.31.313.zip)。同一組五房暴風雨畫格下，Chromium 的離線音訊測試使用固定振幅區分雨、雷。舊包關閉閃電後仍量得約 0.47，新包降至雨聲的 0.07，重新開啟後直到下一次閃電才有雷聲。包內控制台通過音訊測試，另有五項環境向量測試通過。場館 ZIP 共 1,297 個項目，已讀回核對。[發行核對](../artifacts/weather-audio-031313/verified.json) · [SHA-256](../artifacts/weather-audio-031313/field-kit.sha256)
