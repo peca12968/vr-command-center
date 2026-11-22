@@ -44,6 +44,7 @@ const liveSettingDrafts = { environment: null, enemies: null };
 let comparedVersion = null;
 let mergeReview = null;
 let checkedTemplate = null, templateEpoch = 0, loadedText = null;
+const draftParts = { briefing: useDraftBriefing, duration: useDraftDuration, environment: useDraftEnvironment, layout: useDraftLayout };
 let draftLoad = null;
 const objectHistory = placementHistory();
 const world = mountWorld(() => state.key, logout, venueEnemyText, master, download);
@@ -980,13 +981,14 @@ function applyPermissions() {
   $('mission-template-file').disabled = locked || !master();
   $('export-draft-template').disabled = !canExportDraftTemplate();
   $('check-mission-template').disabled = locked || !master() || !$('mission-template-file').files.length;
-  for (const id of ['use-mission-template', 'use-template-environment', 'use-template-layout'])
-    $(id).disabled = locked || !master() || !checkedTemplate;
+  $('use-mission-template').disabled = locked || !master() || !checkedTemplate;
   $('compare-version').disabled = locked || !state.history || !$('mission-version').value;
   $('launch-compared-version').disabled = locked || !comparedVersion;
-  for (const id of ['use-version-environment', 'use-version-layout']) {
-    $(id).hidden = !master();
-    $(id).disabled = locked || !comparedVersion || !master();
+  for (const part of Object.keys(draftParts)) {
+    const versionButton = $('use-version-' + part);
+    versionButton.hidden = !master();
+    versionButton.disabled = locked || !comparedVersion || !master();
+    $('use-template-' + part).disabled = locked || !master() || !checkedTemplate;
   }
   $('restore-compared-version').hidden = !master();
   $('restore-compared-version').disabled = locked || !master() || !restoreParent();
@@ -2769,7 +2771,8 @@ function clearMissionTemplate(keepFile = false) {
     $('mission-template-file').value = '';
     $('check-mission-template').disabled = true;
   }
-  for (const id of ['use-mission-template', 'use-template-environment', 'use-template-layout']) $(id).disabled = true;
+  $('use-mission-template').disabled = true;
+  for (const part of Object.keys(draftParts)) $('use-template-' + part).disabled = true;
   $('mission-template-status').textContent = '';
 }
 async function checkMissionTemplate(file, epoch) {
@@ -2790,6 +2793,28 @@ function useMissionTemplate() {
   state.draftBase = null; state.draftChanged = true; state.draftSavedAt = ''; state.history = null;
   clearMissionTemplate(); renderProps(); renderHistory(); draftStatus(); applyPermissions();
   notify('已載入範本。核對場地及任務內容後，可儲存為新任務。');
+}
+function draftBriefing() {
+  const shown = $('draft-briefing').value;
+  return loadedText?.briefing?.shown === shown ? loadedText.briefing.value : shown;
+}
+function useDraftBriefing(definition, source) {
+  if (!editable() || !definition) return;
+  const field = $('draft-briefing');
+  if (draftBriefing() === definition.briefing) { notify('目前草稿已使用相同簡報。'); return; }
+  field.value = definition.briefing;
+  loadedText ??= {};
+  loadedText.briefing = { value: definition.briefing, shown: field.value };
+  dirtyDraft();
+  notify(`已將${source}的簡報套用到目前草稿。`);
+}
+function useDraftDuration(definition, source) {
+  if (!editable() || !definition) return;
+  const field = $('draft-duration');
+  if (field.valueAsNumber === definition.durationSeconds) { notify('目前草稿已使用相同時間。'); return; }
+  field.value = definition.durationSeconds;
+  dirtyDraft();
+  notify(`已將目前草稿的任務時間設為${source}的 ${definition.durationSeconds} 秒。`);
 }
 function useDraftEnvironment(definition, source) {
   if (!editable() || !definition) return;
@@ -2816,9 +2841,9 @@ function useDraftLayout(definition, source) {
   notify(`已套用${source}的 ${props.length} 件物件，可用「復原」回到原配置。`);
 }
 function draftDefinition() {
-  const name = $('draft-name').value, briefing = $('draft-briefing').value;
+  const name = $('draft-name').value;
   return { name: loadedText?.name?.shown === name ? loadedText.name.value : name.trim(),
-    briefing: loadedText?.briefing?.shown === briefing ? loadedText.briefing.value : briefing,
+    briefing: draftBriefing(),
     durationSeconds: Number($('draft-duration').value),
     environment: environment('draft'), enemies: enemies('draft'), props: structuredClone(state.props) };
 }
@@ -3306,8 +3331,6 @@ $('check-mission-template').addEventListener('click', () => {
   run(() => checkMissionTemplate(file, epoch));
 });
 $('use-mission-template').addEventListener('click', useMissionTemplate);
-$('use-template-environment').addEventListener('click', () => useDraftEnvironment(checkedTemplate, '範本'));
-$('use-template-layout').addEventListener('click', () => useDraftLayout(checkedTemplate, '範本'));
 $('template-comparison').addEventListener('toggle', () => {
   if (!$('template-comparison').open || !checkedTemplate || !master()) return;
   const rows = missionDifferenceRows(checkedTemplate, draftDefinition());
@@ -3372,8 +3395,9 @@ function pinLaunchVersion(revision) {
 }
 $('launch-version').addEventListener('click', () => pinLaunchVersion(state.draftBase));
 $('launch-compared-version').addEventListener('click', () => pinLaunchVersion(comparedVersion));
-for (const [id, apply] of [['use-version-environment', useDraftEnvironment], ['use-version-layout', useDraftLayout]]) {
-  $(id).addEventListener('click', () => {
+for (const [part, apply] of Object.entries(draftParts)) {
+  $('use-template-' + part).addEventListener('click', () => apply(checkedTemplate, '範本'));
+  $('use-version-' + part).addEventListener('click', () => {
     const source = comparedVersion;
     if (!editable() || !source || source.mission.id !== $('mission-version').value) return;
     apply(source.mission.definition, `第 ${source.number} 版`);

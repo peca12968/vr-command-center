@@ -146,6 +146,40 @@ module.exports = async ({ context, api, tokens, base }) => {
     assert.deepEqual(third.mission.definition, { ...saved.definition, briefing, durationSeconds: 360 });
     assert.deepEqual((await api('/missions/' + saved.id)).definition, saved.definition);
     assert.deepEqual((await api('/missions/' + head.headId)).definition, revision.mission.definition);
+    imported.definition.briefing = '  請在入口集合。\r\n\r\n保留末行空白。  ';
+    imported.definition.durationSeconds = 600;
+    await checkFile({ ...file, buffer: Buffer.from(JSON.stringify(imported)) });
+    await target.locator('#use-template-duration').click();
+    assert.equal(await target.locator('#draft-duration').inputValue(), '600');
+    assert.equal(await target.locator('#draft-briefing').inputValue(), briefing);
+    await summary.click();
+    await target.locator('#use-template-briefing').click();
+    assert.equal(await target.locator('#draft-briefing').inputValue(), imported.definition.briefing.replaceAll('\r\n', '\n'));
+    assert.equal((await api('/missions/' + saved.id + '/history')).headId, third.mission.id);
+    await target.locator('#save-revision').click();
+    await target.locator('#draft-status').filter({ hasText: '第 4 版' }).waitFor();
+    const fourth = await api('/missions/' + (await api('/missions/' + saved.id + '/history')).headId + '/version');
+    assert.equal(fourth.previousId, third.mission.id);
+    assert.deepEqual(fourth.mission.definition, { ...third.mission.definition, briefing: imported.definition.briefing, durationSeconds: 600 });
+    // Bring back the first version's time while keeping the imported briefing verbatim.
+    await target.locator('#mission-version').selectOption(saved.id);
+    await target.locator('#compare-version').click();
+    await comparison.locator('#use-version-duration').click();
+    assert.deepEqual(await comparison.locator('tbody th').allTextContents(), ['任務內容']);
+    const finalBriefing = '核對場景配置\n補充集合地點';
+    await comparison.locator('#use-version-briefing').click();
+    assert.equal(await target.locator('#draft-briefing').inputValue(), saved.definition.briefing);
+    await target.locator('#draft-briefing').fill(finalBriefing);
+    await target.locator('#save-revision').click();
+    await target.locator('#draft-status').filter({ hasText: '第 5 版' }).waitFor();
+    const fifth = await api('/missions/' + (await api('/missions/' + saved.id + '/history')).headId + '/version');
+    assert.equal(fifth.previousId, fourth.mission.id);
+    assert.deepEqual(fifth.mission.definition, { ...saved.definition, briefing: finalBriefing });
+    await target.locator('#launch-version').click();
+    await target.locator('#launch-preview-version').filter({ hasText: '第 5 版' }).waitFor();
+    assert.equal(await target.locator('#launch-preview-duration').innerText(), '180 秒');
+    assert.equal(await target.locator('#launch-preview-briefing-text').textContent(), finalBriefing);
+    await target.locator('#tab-missions').click();
     await target.locator('#mission-version').selectOption(saved.id);
     await target.locator('#compare-version').click();
     await comparison.waitFor();
@@ -155,13 +189,13 @@ module.exports = async ({ context, api, tokens, base }) => {
     await target.locator('#login-key').fill(tokens.Room1);
     await target.locator('#login-form button').click();
     await target.locator('#tab-missions').click();
-    await target.locator('#edit-mission').selectOption(third.mission.id);
+    await target.locator('#edit-mission').selectOption(fifth.mission.id);
     await target.locator('#load-mission').click();
-    await target.locator('#draft-status').filter({ hasText: '第 3 版' }).waitFor();
+    await target.locator('#draft-status').filter({ hasText: '第 5 版' }).waitFor();
     await target.locator('#mission-version').selectOption(saved.id);
     await target.locator('#compare-version').click();
     await comparison.waitFor();
-    for (const id of ['use-version-environment', 'use-version-layout']) {
+    for (const id of ['use-version-briefing', 'use-version-duration', 'use-version-environment', 'use-version-layout']) {
       const button = comparison.locator('#' + id);
       assert.ok(await button.isHidden() && await button.isDisabled());
     }
