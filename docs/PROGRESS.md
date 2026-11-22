@@ -1,5 +1,11 @@
 # 開發進度
 
+## 2026-11-22 分配座位前核對 Quest 3 台數
+
+工作站可依預期台數核對 1 至 25 台 Quest 3。工具從 Windows USB 清單與現有 ADB 服務交叉比對。每台均能唯一對應、已取得偵錯連線且型號提示相符時，批次檢查才會通過。原有座位表仍可逐席核對。 [操作說明](QUEST3.md)
+
+20 項 USB 診斷測試通過，涵蓋完整 25 台、數量不符、混入其他型號、型號不明、待授權與清單不可讀。從新場館包取出的工具也在本機執行了一次，當時 Windows 列出 0 台 Meta USB 裝置，批次檢查回傳 1。與原場館包逐一比對 1,297 個項目，差異為 USB 檢查工具與內附說明。場館管理台版本為 0.31.316，Windows 與 Quest 遊戲均為 0.50.12，實機安裝、啟動與追蹤待驗。 [場館包](../artifacts/quest3-usb-count/VRCommand-Venue-0.31.316-QuestUSB.zip) · [測試記錄](../artifacts/quest3-usb-count/usb-tests-final.log) · [封裝與工作站核對](../artifacts/quest3-usb-count/field-check.json)
+
 ## 2026-11-22 五房硬體模擬回覆明細
 
 管理台 0.31.316 可查詢每房因逾時、斷線或無效回覆而未獲模擬確認的訊號筆數。封裝版瀏覽器實測載入由模擬器 0.2.26 核對的五房案例，第一房有兩筆訊號共用一個批次回覆，畫面列出一次通訊異常與兩筆受影響訊號。第二房逾時一筆，第三房回覆無效一筆。舊摘要能讀取原有總數，明細與總數矛盾時會清除上次結果。 [操作說明](HARDWARE.md) · [五房範例](../artifacts/hardware-ack-031316/review-example.json) · [主控台畫面](../artifacts/hardware-ack-031316/room-1.png)

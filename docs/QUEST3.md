@@ -70,7 +70,9 @@ pwsh -NoProfile -NonInteractive -File .\scripts\check-quest-usb.ps1
 | `adb-usb-transport-ambiguous` | 另一項 ADB 連線紀錄使用相同編號。即使另一項離線或缺少序號，部署工具也會拒絕使用此連線。 |
 | `adb-usb-device`／`adb-usb-mixed-states` | 已比對的裝置處於 `device`，或有多種狀態。以 `adb.matchingMetaUsb` 查看每種狀態的數量，再由部署工具核對實際型號。 |
 
-退出碼 0 表示已輸出快照。`adb.unmatchedEntries` 包含其他 Android 裝置、無序號項目，以及無法和 USB 序號比對的無線連線。若狀態為 `unauthorized`，依 Meta 指引在頭盔內確認本機的 USB 偵錯授權。 [Meta 實機設定](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/) · [Android Debug Bridge](https://developer.android.com/tools/adb)
+一般快照回傳 0 表示已輸出觀察結果。`adb.unmatchedEntries` 包含其他 Android 裝置、無序號項目，以及無法和 USB 序號比對的無線連線。若狀態為 `unauthorized`，依 Meta 指引在頭盔內確認本機的 USB 偵錯授權。 [Meta 實機設定](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/) · [Android Debug Bridge](https://developer.android.com/tools/adb)
+
+未建立座位表時，可用 `check-quest-usb.ps1 -CheckQuest3Count 5` 核對同一台電腦連接的整批 Quest 3。可指定 1 至 25 台。Windows 與既有 ADB 服務都可讀取、USB 台數符合預期、每台都已連線且型號提示均為 Quest 3 時，`group.allExpectedQuest3ModelHints` 為 `true` 並回傳 0。台數、狀態或型號未達條件時為 `false`，無法取得清單時為 `null`，兩者均回傳 1。加上 `-Summary` 可顯示繁中結果。APK 安裝與 OpenXR 啟動仍須在頭盔上核對。
 
 ## 首次安裝與啟動檢查
 

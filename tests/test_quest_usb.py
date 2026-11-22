@@ -217,17 +217,17 @@ try {
 
 @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell is required')
 class QuestUsbGroupTests(unittest.TestCase):
-    def snapshot(self, roots, entries, expected, *, server='reachable', unobservable=False, seats=None, nodes=None, models=None):
+    def snapshot(self, roots, entries, expected, *, server='reachable', unobservable=False, seats=None, nodes=None, models=None, strict=False):
         if nodes is None:
             nodes = [node(root, [ADB_DESCRIPTOR]) for root in roots] + [node(USB_PORTABLE, ['USB\\MS_COMP_MTP'])]
-        fixture = dict(nodes=nodes, pnpUnavailable=unobservable, expected=expected,
+        fixture = dict(nodes=nodes, pnpUnavailable=unobservable, expected=expected, strict=strict,
                        inventory=dict(Status=server, Entries=entries, Unidentified=0), seats=seats)
         if models is not None:
             fixture['inventory']['ModelHints'] = models
         command = PNP_FIXTURE + '''
 . $env:VR_QUEST_USB_SCRIPT
 $inventory = ($env:VR_QUEST_USB_FIXTURE | ConvertFrom-Json -AsHashtable).inventory
-$report = Get-QuestUsbReport $inventory $fixture.expected $fixture.seats
+$report = Get-QuestUsbReport $inventory $fixture.expected $fixture.seats -RequireQuest3ModelHint:$fixture.strict
 Write-QuestUsbReport $report
 Write-QuestUsbReport $report -Summary
 '''
@@ -239,6 +239,65 @@ Write-QuestUsbReport $report -Summary
         self.assertNotIn('172.16.1.87', result.stdout)
         snapshot, summary = result.stdout.split('\n', 1)
         return json.loads(snapshot), summary
+
+    def test_unmapped_quest3_count_requires_exact_usb_count_state_and_model(self):
+        ids = [f'fixture-serial{i}' for i in range(25)]
+        roots = [USB_ROOT + str(i) for i in range(25)]
+        states = dict.fromkeys(ids, 'device')
+        models = dict.fromkeys(ids, 'quest-3')
+        wireless = '172.16.1.87:5555'
+        for expected, last_model, last_state, server, verdict in [
+            (25, 'quest-3', 'device', 'reachable', True),
+            (24, 'quest-3', 'device', 'reachable', False),
+            (25, 'other-model', 'device', 'reachable', False),
+            (25, None, 'device', 'reachable', False),
+            (25, 'quest-3', 'unauthorized', 'reachable', False),
+            (25, None, None, 'unreachable', None),
+        ]:
+            with self.subTest(expected=expected, model=last_model, state=last_state, server=server):
+                hints = {**models, wireless: 'quest-3'}
+                if last_model:
+                    hints[ids[-1]] = last_model
+                else:
+                    del hints[ids[-1]]
+                entries = {**states, ids[-1]: last_state, wireless: 'device'} if last_state else {}
+                report, summary = self.snapshot(roots, entries, expected, models=hints, server=server, strict=True)
+                self.assertIs(report['group']['allExpectedQuest3ModelHints'], verdict)
+                self.assertEqual('每台的 ADB 型號提示均為 Quest 3' in summary, verdict is True)
+                self.assertEqual('無法核對本批 Quest 3' in summary, verdict is None)
+
+    def test_count_entry_returns_nonzero_without_usb_roots_but_snapshot_remains_readable(self):
+        for option, code in [('-CheckQuest3Count', 1), ('-ExpectedDevices', 0)]:
+            cmd = PNP_FIXTURE + f'\n& $env:VR_QUEST_USB_SCRIPT {option} 1\nexit $LASTEXITCODE'
+            result = subprocess.run(['pwsh', '-NonInteractive', '-NoProfile', '-Command', cmd],
+                                    env={**os.environ, 'VR_QUEST_USB_SCRIPT': str(SCRIPT),
+                                         'VR_QUEST_USB_FIXTURE': json.dumps({'nodes': []})},
+                                    capture_output=True, encoding='utf-8', timeout=15)
+            self.assertEqual(result.returncode, code, result.stderr)
+            group = json.loads(result.stdout)['group']
+            self.assertEqual('allExpectedQuest3ModelHints' in group, option == '-CheckQuest3Count')
+            self.assertIsNot(group.get('allExpectedQuest3ModelHints'), True)
+
+    def test_count_entry_returns_success_only_for_the_selected_batch(self):
+        cmd = PNP_FIXTURE + '''
+function Read-FixtureInventory([int]$Port) {
+    if ($Port -ne 5037) { throw 'Unexpected inventory port' }
+    ($env:VR_QUEST_USB_FIXTURE | ConvertFrom-Json -AsHashtable).inventory
+}
+Set-Alias Read-ExistingAdbInventory Read-FixtureInventory
+& $env:VR_QUEST_USB_SCRIPT -CheckQuest3Count 1 -Summary
+exit $LASTEXITCODE
+'''
+        for model, code in [('quest-3', 0), ('other-model', 1)]:
+            fixture = dict(nodes=[node(USB_ROOT, [ADB_DESCRIPTOR])], inventory=dict(
+                Status='reachable', Entries={'fixture-serial': 'device'}, ModelHints={'fixture-serial': model}, Unidentified=0))
+            result = subprocess.run(['pwsh', '-NonInteractive', '-NoProfile', '-Command', cmd],
+                                    env={**os.environ, 'VR_QUEST_USB_SCRIPT': str(SCRIPT),
+                                         'VR_QUEST_USB_FIXTURE': json.dumps(fixture)},
+                                    capture_output=True, encoding='utf-8', timeout=15)
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertIn('每台的 ADB 型號提示均為 Quest 3' if code == 0 else '未通過', result.stdout)
+            self.assertNotIn('fixture-serial', result.stdout)
 
     def test_summary_names_the_seat_with_a_different_headset(self):
         seats = [dict(roomId=i, seat=1, serial=f'fixture-serial{i}') for i in range(1, 4)]

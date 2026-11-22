@@ -1,7 +1,8 @@
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Snapshot')]
 param(
     [ValidateRange(1, 65535)][int]$AdbServerPort = 5037,
-    [ValidateRange(1, 25)][int]$ExpectedDevices,
+    [Parameter(ParameterSetName = 'Snapshot')][ValidateRange(1, 25)][int]$ExpectedDevices,
+    [Parameter(ParameterSetName = 'Quest3Count')][ValidateRange(1, 25)][int]$CheckQuest3Count,
     [switch]$Summary
 )
 
@@ -174,6 +175,11 @@ function Get-QuestUsbReport($Inventory, [int]$Expected, $MappedSeats, [switch]$R
             unmatchedUsbRoots = if ($comparable) { $roots - ($entryCount - $unmatched) }
             allExpectedInDeviceState = if ($comparable) { $roots -eq $Expected -and $matched.device -eq $Expected }
         }
+        if ($RequireQuest3ModelHint) {
+            $report.group.allExpectedQuest3ModelHints = if ($comparable) {
+                $report.group.allExpectedInDeviceState -and $modelCounts.'quest-3' -eq $Expected
+            }
+        }
     }
     if ($MappedSeats) {
         # Windows USB instance identities are case-insensitive. Two mapped spellings
@@ -308,6 +314,11 @@ function Write-QuestUsbReport($Report, [switch]$Summary) {
         } else { '目前無法比對兩份裝置清單。' }
         if ($g.allExpectedInDeviceState -eq $true) { '已核對預期台數及 USB 偵錯連線。' }
         elseif ($g.allExpectedInDeviceState -eq $false) { '目前台數或偵錯狀態與預期不符。' }
+        if ($g.Contains('allExpectedQuest3ModelHints')) {
+            if ($g.allExpectedQuest3ModelHints -eq $true) { '本批台數符合預期，每台的 ADB 型號提示均為 Quest 3。' }
+            elseif ($null -eq $g.allExpectedQuest3ModelHints) { '裝置清單不足，無法核對本批 Quest 3。' }
+            else { '本批未通過 Quest 3 台數、連線與型號提示核對。' }
+        }
     }
 }
 
@@ -320,6 +331,12 @@ function Format-QuestUsbProblemCodes($Codes) {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    $report = Get-QuestUsbReport (Read-ExistingAdbInventory $AdbServerPort) $ExpectedDevices
+    $strictCount = $PSCmdlet.ParameterSetName -eq 'Quest3Count'
+    $count = if ($strictCount) { $CheckQuest3Count } else { $ExpectedDevices }
+    $report = Get-QuestUsbReport (Read-ExistingAdbInventory $AdbServerPort) $count -RequireQuest3ModelHint:$strictCount
     Write-QuestUsbReport $report -Summary:$Summary
+    if ($strictCount) {
+        if ($report.group.allExpectedQuest3ModelHints -eq $true) { exit 0 }
+        exit 1
+    }
 }
