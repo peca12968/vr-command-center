@@ -25,23 +25,46 @@ test('Tracking totals follow registered headset, pilot seats and fresh tracked e
   assert.equal(venueTrackedHeadsetSummary(rooms, 1), '本階段已確認追蹤／已登記：Quest 3 1／1 席 · VIVE XR 0／1 席');
   assert.equal(venueTrackedHeadsetSummary([{ state: 'NotPreparing' }], 5), '');
 });
-test('Begin CSV retains only room and seat status and distinguishes stale and absent rooms', async () => {
+test('Begin CSV lists the current roster model and stage while retaining empty and stale seats', async () => {
   const { matchesReportRows } = await import(dataModule(reportCsv));
   const stamp = '2026-11-17T00:00:00.000Z';
-  const actual = encodeVenueBeginCsv([
+  const fixtures = [
     { roomId: 1, sessionId: 'session', sessionSequence: 10, origin: 'Simulation', state: 'WaitingFullTracking',
-      text: '等待「名冊」, 追蹤', seats: ['NeedsTracking', 'Vacant', 'Vacant', 'Vacant', 'Vacant'], playerId: 'private' },
-    { roomId: 3, sessionId: 'stale', sessionSequence: 11, state: 'Stale', text: '快照已過期' },
+      text: '等待「名冊」, 追蹤', topology: 'Linked', mode: 'VR', headsets: ['ViveXr', 'Quest3', '=unknown'],
+      seats: ['NeedsTracking', 'Tracked', 'OutsideStage', 'NotInStage', 'NotInStage'], playerId: 'private' },
+    { roomId: 3, sessionId: 'stale', sessionSequence: 11, state: 'Stale', text: '快照已過期',
+      topology: 'Independent', mode: 'MR', headsets: ['Quest3'] },
     { roomId: 5, state: 'NotPreparing', text: '尚無準備中的目標場次' }
-  ], 'tracking', stamp);
-  const rows = [['reportVersion', 'exportedAtUtc', 'beginPolicy', 'roomId', 'seat', 'sessionId', 'sessionSequence',
-    'origin', 'roomState', 'roomStatus', 'seatState', 'seatStatus']];
-  for (let seat = 1; seat <= 5; seat++) rows.push([1, stamp, 'tracking', 1, seat, 'session', 10, 'Simulation',
-    'WaitingFullTracking', '等待「名冊」, 追蹤', seat === 1 ? 'NeedsTracking' : 'Vacant', seat === 1 ? '合成姿態 · 需追蹤' : '未編列']);
-  for (let seat = 1; seat <= 5; seat++) rows.push([1, stamp, 'tracking', 3, seat, 'stale', 11, '', 'Stale', '快照已過期', 'Unknown', '待確認']);
-  for (let seat = 1; seat <= 5; seat++) rows.push([1, stamp, 'tracking', 5, seat, '', '', '', 'NotPreparing', '尚無準備中的目標場次', 'NotPreparing', '尚無準備場次']);
+  ];
+  const actual = encodeVenueBeginCsv(fixtures, 'tracking', stamp, 2);
+  const header = ['reportVersion', 'exportedAtUtc', 'beginPolicy', 'roomId', 'seat', 'sessionId', 'sessionSequence',
+    'origin', 'roomState', 'roomStatus', 'seatState', 'seatStatus', 'topology', 'experienceMode', 'stageSeatsPerRoom', 'headset', 'headsetName'];
+  const rows = [header];
+  const expected = [
+    ['NeedsTracking', '合成姿態 · 需追蹤', 'ViveXr', 'VIVE XR'],
+    ['Tracked', '追蹤就緒', 'Quest3', 'Quest 3'],
+    ['OutsideStage', '已登記於試場席位外', '', ''],
+    ['NotInStage', '本階段未使用', '', ''],
+    ['NotInStage', '本階段未使用', '', ''],
+  ];
+  for (let seat = 1; seat <= 5; seat++) {
+    const [state, label, headset, model] = expected[seat - 1];
+    rows.push([2, stamp, 'tracking', 1, seat, 'session', 10, 'Simulation',
+      'WaitingFullTracking', '等待「名冊」, 追蹤', state, label, 'Linked', 'VR', 2, headset, model]);
+  }
+  for (let seat = 1; seat <= 5; seat++) rows.push([2, stamp, 'tracking', 3, seat, 'stale', 11, '', 'Stale', '快照已過期',
+    'Unknown', '待確認', 'Independent', 'MR', 2, seat === 1 ? 'Quest3' : '', seat === 1 ? 'Quest 3' : '']);
+  for (let seat = 1; seat <= 5; seat++) rows.push([2, stamp, 'tracking', 5, seat, '', '', '', 'NotPreparing',
+    '尚無準備中的目標場次', 'NotPreparing', '尚無準備場次', '', '', 2, '', '']);
   assert(matchesReportRows(Buffer.from(actual, 'utf8'), rows));
-  assert(!actual.includes('private'));
+  assert(!actual.includes('private') && !actual.includes('=unknown'));
+  const normal = encodeVenueBeginCsv(fixtures.slice(2), 'normal', stamp, 5);
+  assert(matchesReportRows(Buffer.from(normal, 'utf8'), [header, ...rows.slice(-5).map(row => {
+    const result = [...row];
+    result[2] = 'normal';
+    result[14] = '';
+    return result;
+  })]));
 });
 test('The Begin rejection describes only verified blocked seats and keeps the room summary for older responses', () => {
   const ids = [2, 5];

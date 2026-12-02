@@ -427,7 +427,7 @@ def check_mode(venue, mode):
         assert sum(len(source.state['players']) for source in sources) == 25
         destinations = publish_destinations(venue, sources, mode)
         for source in sources:
-            source.publish(drop_pose=True)
+            source.publish()
             assert {p['id']: p for p in source.state['players']} == rosters[source.route]
             for player in source.state['players']:
                 invitation = venue.request(source.route + '/players/' + player['id'] + '/join-ticket',
@@ -438,11 +438,17 @@ def check_mode(venue, mode):
                     'room' + str(player['roomId']))
                 tickets[player['id']] = invitation['ticket']
                 check_ticket(venue, source.state, player, invitation['ticket'])
+        # Sample readiness after ticket checks so they do not age the first rooms.
+        for source in sources:
+            source.publish(drop_pose=True)
         refused = venue.phase('Begin', 'begin', status=409, requireFullTracking=True)
         assert refused['code'] == 'venue-begin-not-ready' and refused['roomIds'] == [5], refused
         assert all(venue.request(source.route)['state'] == 'Preparing' for source in sources)
         for source in sources:
             source.publish()
+        opening_frame = sources[0].sequence
+        running_frame = opening_frame + 1
+        final_frame = opening_frame + 2
         begun = venue.phase('Begin', 'begin', requireFullTracking=True)
         assert begun['requireFullTracking'] and {row['sessionId'] for row in begun['sessions']} == {s['id'] for s in sessions}
         weather = configure_weather(venue, sources, mode)
@@ -465,7 +471,7 @@ def check_mode(venue, mode):
             with venue.response(source.world + '/watch') as observer:
                 assert next_event(observer)[0] == 'header'
                 kind, snapshot = next_event(observer)
-                assert kind == 'frame' and snapshot['packet']['sequence'] == 3
+                assert kind == 'frame' and snapshot['packet']['sequence'] == running_frame
                 actual = recorded_weather(snapshot['packet'])
                 assert actual == weather[source.session['id']]
                 for room in source.session['roomIds']:
@@ -476,7 +482,7 @@ def check_mode(venue, mode):
         with venue.response(observed.world + '/watch') as master:
             assert next_event(master)[0] == 'header'
             kind, overview = next_event(master)
-            assert kind == 'frame' and overview['packet']['sequence'] == 3
+            assert kind == 'frame' and overview['packet']['sequence'] == running_frame
             assert {actor['id'] for actor in overview['packet']['frame']['players']} == {
                 player['id'] for player in observed.state['players']}
         scope = 'observerRoomId=5'
@@ -487,14 +493,14 @@ def check_mode(venue, mode):
             assert metadata[0] == 'header' and metadata[1]['observerRoomId'] == 5
             kind, visible = next_event(live)
             running = visible['packet']
-            assert kind == 'frame' and running['sequence'] == 3 and running['frame']['phase'] == 'Running'
+            assert kind == 'frame' and running['sequence'] == running_frame and running['frame']['phase'] == 'Running'
             assert running['weather'] == 'Storm' and running['lightning'] and running['frame']['night']
             assert len(running['frame']['players']) == 5 and {player['roomId'] for player in running['frame']['players']} == {5}
             assert {enemy['roomId'] for enemy in running['frame']['enemies']} == {5}
             assert len(running['events']) == 1 and running['events'][0]['damage'] == 20
 
             kind, heartbeat = next_event(live, include_heartbeat=True)
-            assert kind == 'heartbeat' and heartbeat['observerRoomId'] == 5 and heartbeat['acceptedSequence'] == 3
+            assert kind == 'heartbeat' and heartbeat['observerRoomId'] == 5 and heartbeat['acceptedSequence'] == running_frame
             assert heartbeat['sessionId'] == observed.session['id'] and heartbeat['streamId'] == observed.stream_id
             assert heartbeat['complete'] is False and 'header' not in heartbeat
 
@@ -509,7 +515,7 @@ def check_mode(venue, mode):
                 source.publish()
                 source.seal()
             kind, terminal = next_event(live)
-            assert kind == 'frame' and terminal['packet']['sequence'] == 4 and terminal['packet']['frame']['phase'] == 'Ended'
+            assert kind == 'frame' and terminal['packet']['sequence'] == final_frame and terminal['packet']['frame']['phase'] == 'Ended'
             kind, complete = next_event(live)
             assert kind == 'complete' and complete['complete'] and live.readline() == b''
 
@@ -526,11 +532,11 @@ def check_mode(venue, mode):
             original = next(source for source in sources if source.session['id'] == row['sessionId'])
             frame = row['trackingBegin']['frame']
             assert row['trackingBegin']['requestId'] == begun['requestId']
-            assert frame['streamId'] == original.stream_id and frame['worldSequence'] == 2
-            frames = [venue.request(original.world + f'/frames/{sequence}') for sequence in range(1, 5)]
+            assert frame['streamId'] == original.stream_id and frame['worldSequence'] == opening_frame
+            frames = [venue.request(original.world + f'/frames/{sequence}') for sequence in range(1, final_frame + 1)]
             initial = {'weather': 'Clear', 'timeOfDay': 'Day', 'lightning': False}
-            assert [recorded_weather(item['packet']) for item in frames] == [initial] * 2 + [weather[row['sessionId']]] * 2
-            exact = frames[1]['packet']
+            assert [recorded_weather(item['packet']) for item in frames] == [initial] * opening_frame + [weather[row['sessionId']]] * 2
+            exact = frames[opening_frame - 1]['packet']
             applied = next(entry['appliedAtSequence'] for entry in begun['sessions'] if entry['sessionId'] == row['sessionId'])
             assert row['trackingBegin']['appliedAtSequence'] == applied and exact['observedSequence'] == applied - 1
             assert exact['frame']['phase'] == 'Preparing' and frame['elapsedMilliseconds'] == exact['elapsedMilliseconds']

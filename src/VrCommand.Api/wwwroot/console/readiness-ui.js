@@ -35,14 +35,18 @@ export function venueTrackedHeadsetSummary(rooms, seatsPerRoom) {
   return totals.length ? '本階段已確認追蹤／已登記：' + totals.join(' · ') : '';
 }
 
-export function encodeVenueBeginCsv(rooms, policy, exportedAtUtc) {
+export function encodeVenueBeginCsv(rooms, policy, exportedAtUtc, playersPerRoom) {
   const rows = [['reportVersion', 'exportedAtUtc', 'beginPolicy', 'roomId', 'seat', 'sessionId', 'sessionSequence',
-    'origin', 'roomState', 'roomStatus', 'seatState', 'seatStatus']];
+    'origin', 'roomState', 'roomStatus', 'seatState', 'seatStatus', 'topology', 'experienceMode', 'stageSeatsPerRoom',
+    'headset', 'headsetName']];
   for (const room of rooms) {
     for (let index = 0; index < 5; index++) {
       const seatState = venueBeginSeatState(room, index);
-      rows.push([1, exportedAtUtc, policy, room.roomId, index + 1, csvReportText(room.sessionId ?? ''),
-        room.sessionSequence ?? '', room.origin ?? '', room.state, csvReportText(room.text), seatState, beginSeatLabels[seatState]]);
+      const headset = room.headsets?.[index];
+      const headsetName = beginHeadsetNames.get(headset);
+      rows.push([2, exportedAtUtc, policy, room.roomId, index + 1, csvReportText(room.sessionId ?? ''),
+        room.sessionSequence ?? '', room.origin ?? '', room.state, csvReportText(room.text), seatState, beginSeatLabels[seatState],
+        room.topology ?? '', room.mode ?? '', policy === 'normal' ? '' : playersPerRoom, headsetName ? headset : '', headsetName ?? '']);
     }
   }
   return encodeReportRows(rows);

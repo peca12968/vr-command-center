@@ -1227,12 +1227,14 @@ function venueBeginRows(targets, policy, playersPerRoom) {
       const original = session && state.rooms.some(room => room.id === roomId && room.sessionId === session.id);
       if (original) {
         row.mode = session.environment.mode;
+        row.topology = session.mode;
+        const occupied = new Map(session.players.filter(player => player.roomId === roomId).map(player => [player.seat, player.headset]));
+        row.headsets = Array.from({ length: 5 }, (_, index) => occupied.get(index) ?? null);
         if (row.mode === 'MR') row.alignment = /^[a-f0-9]{64}$/.test(session.roomAlignment?.[`room${roomId}`] ?? '')
           ? '已鎖定校正檔' : '校正檔尚未鎖定';
       }
       if (policy !== 'normal' && original) {
-        const occupied = new Map(session.players.filter(player => player.roomId === roomId).map(player => [player.seat, player.headset]));
-        row.headsets = Array.from({ length: 5 }, (_, index) => occupied.get(index) ?? null);
+        const occupied = new Set(session.players.filter(player => player.roomId === roomId).map(player => player.seat));
         row.seats = Array.from({ length: 5 }, (_, index) => {
           if (index >= playersPerRoom) return occupied.has(index) ? 'OutsideStage' : 'NotInStage';
           if (!occupied.has(index)) return 'Vacant';
@@ -1500,7 +1502,7 @@ async function downloadVenueBeginChecklist() {
       return;
     }
     const timestamp = new Date().toISOString();
-    download('vr-command-venue-begin-v1.csv', new Blob([encodeVenueBeginCsv(rows, policy, timestamp)], { type: 'text/csv;charset=utf-8' }));
+    download('vr-command-venue-begin-v2.csv', new Blob([encodeVenueBeginCsv(rows, policy, timestamp, playersPerRoom)], { type: 'text/csv;charset=utf-8' }));
   });
 }
 async function venuePhase(action, { environment, enemyPolicy, beginView } = {}) {
