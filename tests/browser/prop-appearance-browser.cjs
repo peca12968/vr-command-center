@@ -5,6 +5,7 @@ module.exports = async function propAppearanceBrowser({ context, api, tokens, ba
   const page = await context.newPage();
   const node = id => page.locator('#' + id);
   const panel = node('prop-appearance-panel'), angle = node('prop-appearance-angle');
+  const room = node('prop-appearance-room');
   const placement = node('prop-appearance-placement'), canvas = panel.locator('canvas');
   async function login() {
     await page.goto(base + '/console/');
@@ -17,6 +18,15 @@ module.exports = async function propAppearanceBrowser({ context, api, tokens, ba
     await node(id).blur();
   }
   try {
+    await page.addInitScript(() => {
+      const prototype = WebGL2RenderingContext.prototype;
+      const draw = prototype.drawElementsInstanced;
+      window.propDraws = [];
+      prototype.drawElementsInstanced = function(mode, count, type, offset, instances) {
+        window.propDraws.push([count, instances]);
+        draw.call(this, mode, count, type, offset, instances);
+      };
+    });
     await login();
     await node('draft-name').fill('場景物件預覽配置測試');
     await node('add-sandbag').click();
@@ -75,7 +85,22 @@ module.exports = async function propAppearanceBrowser({ context, api, tokens, ba
     assert.equal(await placement.textContent(), 'X 2.1 · Y 0 · Z -1.3 公尺 · 0°');
     assert.notDeepEqual(await canvas.screenshot(), overhead);
 
+    await room.click();
+    await page.waitForFunction(() => {
+      const draws = window.propDraws.slice(-2).sort((a, b) => a[0] - b[0]);
+      return draws.length === 2 && draws.every((row, i) => row[0] === [1110, 1200][i] && row[1] === 1);
+    });
+    const overheadRoom = await canvas.screenshot({ path: screenshots && path.join(screenshots, 'room-overhead.png') });
+    await angle.click();
+    const angledRoom = await canvas.screenshot({ path: screenshots && path.join(screenshots, 'room-perspective.png') });
+    assert.notDeepEqual(angledRoom, overheadRoom);
+    await node('prop-select').selectOption('0');
+    assert.notDeepEqual(await canvas.screenshot(), angledRoom, 'The selection outline follows the selected prop');
+    await node('prop-select').selectOption('1');
     await field('prop-asset', 'unknown-legacy');
+    await node('prop-appearance-status').filter({ hasText: '1 件物件因素材或座標無法顯示。' }).waitFor();
+    assert.equal(await canvas.count(), 1);
+    await room.click();
     await node('prop-appearance-status').filter({ hasText: '這個素材沒有可預覽的 3D 模型。' }).waitFor();
     await canvas.waitFor({ state: 'detached' });
     await node('undo-prop').click();
@@ -93,6 +118,29 @@ module.exports = async function propAppearanceBrowser({ context, api, tokens, ba
       { assetId: 'sandbag', position: { x: -1.9, y: 0, z: 1.7 }, yawDegrees: 35 },
       { assetId: 'barrel', position: { x: 2.1, y: 0, z: -1.3 }, yawDegrees: 0 },
     ]);
+
+    const draws = await page.evaluate(async () => {
+      const { createPropAppearance } = await import('/console/prop-appearance.js');
+      const container = document.createElement('div');
+      container.style.cssText = 'position:fixed;width:420px;height:290px';
+      document.body.append(container);
+      const view = createPropAppearance(container);
+      try {
+        window.propDraws.length = 0;
+        const props = Array.from({ length: 500 }, (_, index) => ({
+          kind: index % 2 === 0 ? 'Sandbag' : 'Barrel',
+          position: { x: (index % 25 - 12) * .4, y: 0, z: (Math.floor(index / 25) - 10) * .5 },
+          yaw: index % 360,
+        }));
+        view.showRoom(props, true);
+        await new Promise(requestAnimationFrame);
+        return window.propDraws.slice().sort((a, b) => a[0] - b[0]);
+      } finally {
+        view.dispose();
+        container.remove();
+      }
+    });
+    assert.deepEqual(draws, [[1110, 250], [1200, 250]]);
 
     await page.route('**/prop-appearance.js', route => route.abort());
     await login();

@@ -2949,6 +2949,7 @@ async function saveMission(revise = false) {
 }
 const appearancePanel = $('prop-appearance-panel');
 const appearanceAngle = $('prop-appearance-angle');
+const appearanceRoom = $('prop-appearance-room');
 const appearanceView = $('prop-appearance-view');
 const appearanceStatus = $('prop-appearance-status');
 let appearance, appearanceModule, appearanceLoading = false, appearanceFailed = false;
@@ -2957,17 +2958,24 @@ function closePropAppearance() {
   appearance?.dispose();
   appearance = null;
 }
+const appearanceKind = prop => prop.assetId === 'sandbag' ? 'Sandbag' : prop.assetId === 'barrel' ? 'Barrel' : null;
+const hasPreviewCoordinates = ({ position: { x, y, z }, yawDegrees }) =>
+  [x, y, z, yawDegrees].every(Number.isFinite) && Math.abs(y) <= 8;
+
 function updatePropAppearance() {
   const prop = state.props[state.prop];
   if (!appearancePanel.open || $('missions-view').hidden || !prop) {
     closePropAppearance();
     appearanceFailed = false;
+    if (!prop) appearanceRoom.setAttribute('aria-pressed', 'false');
     return;
   }
-  const kind = prop.assetId === 'sandbag' ? 'Sandbag' : prop.assetId === 'barrel' ? 'Barrel' : null;
+  const kind = appearanceKind(prop);
+  const wholeRoom = appearanceRoom.getAttribute('aria-pressed') === 'true';
   const { x, y, z } = prop.position;
   const yaw = prop.yawDegrees;
-  const available = kind && [x, y, z, yaw].every(Number.isFinite) && Math.abs(y) <= 8;
+  const available = wholeRoom || (kind && hasPreviewCoordinates(prop));
+  appearanceView.classList.toggle('prop-appearance-room', wholeRoom);
   $('prop-appearance-placement').textContent = `X ${x} · Y ${y} · Z ${z} 公尺 · ${yaw}°`;
   appearanceAngle.disabled = !available || appearanceFailed;
   appearanceView.hidden = !available || appearanceFailed;
@@ -2990,12 +2998,24 @@ function updatePropAppearance() {
     try { appearance = appearanceModule.createPropAppearance(appearanceView); }
     catch { appearanceFailed = true; updatePropAppearance(); return; }
   }
-  appearanceStatus.textContent = '';
-  appearance.show(kind, prop.position, yaw, appearanceAngle.getAttribute('aria-pressed') === 'true');
+  const overhead = appearanceAngle.getAttribute('aria-pressed') === 'true';
+  if (wholeRoom) {
+    const props = state.props.flatMap((item, index) => {
+      const kind = appearanceKind(item);
+      if (!kind || !hasPreviewCoordinates(item) || Math.abs(item.position.x) > 10 || Math.abs(item.position.z) > 10) return [];
+      return [{ kind, position: item.position, yaw: item.yawDegrees, selected: index === state.prop }];
+    });
+    const omitted = state.props.length - props.length;
+    appearanceStatus.textContent = omitted ? `${omitted} 件物件因素材或座標無法顯示。` : '';
+    appearance.showRoom(props, overhead);
+  } else {
+    appearanceStatus.textContent = '';
+    appearance.show(kind, prop.position, yaw, overhead);
+  }
 }
 appearancePanel.addEventListener('toggle', updatePropAppearance);
-appearanceAngle.addEventListener('click', () => {
-  appearanceAngle.setAttribute('aria-pressed', String(appearanceAngle.getAttribute('aria-pressed') !== 'true'));
+for (const button of [appearanceAngle, appearanceRoom]) button.addEventListener('click', () => {
+  button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
   updatePropAppearance();
 });
 appearanceView.addEventListener('webglcontextlost', () => {
