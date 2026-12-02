@@ -1,5 +1,6 @@
 import * as THREE from './vendor/three/three.module.js';
 import { fieldPropFactory, REFINED_ASSETS } from './field-props.js';
+import { environmentPreviewStyle, rainPoint } from './environment-style.js';
 
 export function createPropAppearance(container) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -13,7 +14,51 @@ export function createPropAppearance(container) {
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .05, 60);
   const light = new THREE.DirectionalLight(0xffe4be, 2.25);
   light.position.set(-3, 6, 4);
-  scene.add(new THREE.HemisphereLight(0xe1e8d6, 0x504532, 1.8), light);
+  const ambient = new THREE.HemisphereLight(0xe1e8d6, 0x504532, 1.8);
+  scene.add(ambient, light);
+  const rainPositions = new Float32Array(128 * 6);
+  const rainGeometry = new THREE.BufferGeometry();
+  rainGeometry.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+  const rain = new THREE.LineSegments(rainGeometry, new THREE.LineBasicMaterial({
+    color: 0x99bbcc, transparent: true, opacity: .6, depthWrite: false
+  }));
+  rain.frustumCulled = false;
+  rain.visible = false;
+  scene.add(rain);
+  let previousClimate;
+  function showClimate(environment, compare) {
+    const night = environment?.timeOfDay === 'Night';
+    const flash = Boolean(environment?.lightning && compare);
+    const key = environment ? environment.weather + '/' + night + '/' + flash : '';
+    if (previousClimate === key) return;
+    previousClimate = key;
+    if (!environment) {
+      renderer.setClearColor(0x161f1a);
+      scene.fog = null;
+      light.color.setHex(0xffe4be);
+      light.position.set(-3, 6, 4);
+      light.intensity = 2.25;
+      ambient.intensity = 1.8;
+      rain.visible = false;
+      return;
+    }
+    const style = environmentPreviewStyle(environment.weather, night, flash);
+    const sky = new THREE.Color(...style.sky);
+    renderer.setClearColor(sky);
+    scene.fog = style.fog ? new THREE.FogExp2(sky, style.fog) : null;
+    light.color.setRGB(night && !style.flash ? .6 : 1, night && !style.flash ? .72 : 1, 1);
+    light.position.set(night ? -10 : 10, night ? 12 : 18, night ? 8 : -8);
+    light.intensity = style.sun;
+    ambient.intensity = style.ambient;
+    const count = style.rain === 1 ? 128 : style.rain > 0 ? 64 : 0;
+    for (let index = 0; index < count; index++) {
+      const { x, y, z } = rainPoint(3, index, 0);
+      rainPositions.set([x, y, z, x, Math.max(0, y - .32), z], index * 6);
+    }
+    rainGeometry.attributes.position.needsUpdate = true;
+    rainGeometry.setDrawRange(0, count * 2);
+    rain.visible = count > 0;
+  }
   const grid = new THREE.GridHelper(6, 6, 0x7c8f68, 0x445649);
   grid.position.y = -.002;
   const roomGrid = new THREE.GridHelper(20, 20, 0x7c8f68, 0x445649);
@@ -121,13 +166,15 @@ export function createPropAppearance(container) {
   return {
     show(kind, position, yaw, fromAbove) {
       room = null;
+      showClimate(null, false);
       active = objects.get(kind);
       active.rotation.y = (yaw % 360) * Math.PI / 180;
       placement = position;
       overhead = fromAbove;
       schedule();
     },
-    showRoom(props, fromAbove) {
+    showRoom(props, fromAbove, environment, compare = false) {
+      showClimate(environment, compare);
       room = props;
       overhead = fromAbove;
       schedule();
@@ -138,7 +185,7 @@ export function createPropAppearance(container) {
       for (const object of objects.values()) object.geometry.dispose();
       objects.values().next().value?.material.dispose();
       for (const batch of batches.values()) batch.dispose();
-      for (const guide of [grid, roomGrid, border, selection]) {
+      for (const guide of [grid, roomGrid, border, selection, rain]) {
         guide.geometry.dispose();
         guide.material.dispose();
       }

@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 module.exports = async ({ context, api, tokens, base, mission, screenshots, check }) => {
   await require('./mission-placement-precision.cjs')({ context, api, tokens, base });
   await require('./prop-appearance-browser.cjs')({ context, api, tokens, base, screenshots });
+  await require('./draft-climate-preview.cjs')({ context, api, tokens, base, screenshots });
   await require('./mission-definition-load.cjs')({ context, api, tokens, base });
   await require('./mission-merge-browser.cjs')({ context, api, tokens, base });
   await require('./template-comparison.cjs')({ context, api, tokens, base });

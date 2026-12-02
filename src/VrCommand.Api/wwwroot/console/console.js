@@ -2952,6 +2952,8 @@ async function saveMission(revise = false) {
 const appearancePanel = $('prop-appearance-panel');
 const appearanceAngle = $('prop-appearance-angle');
 const appearanceRoom = $('prop-appearance-room');
+const appearanceLightning = $('prop-appearance-lightning');
+const appearanceClimate = $('prop-appearance-climate');
 const appearanceView = $('prop-appearance-view');
 const appearanceStatus = $('prop-appearance-status');
 let appearance, appearanceModule, appearanceLoading = false, appearanceFailed = false;
@@ -2966,24 +2968,32 @@ const hasPreviewCoordinates = ({ position: { x, y, z }, yawDegrees }) =>
 
 function updatePropAppearance() {
   const prop = state.props[state.prop];
-  if (!appearancePanel.open || $('missions-view').hidden || !prop) {
+  if (!appearancePanel.open || $('missions-view').hidden) {
     closePropAppearance();
     appearanceFailed = false;
-    if (!prop) appearanceRoom.setAttribute('aria-pressed', 'false');
+    appearanceLightning.setAttribute('aria-pressed', 'false');
     return;
   }
-  const kind = appearanceKind(prop);
+  const kind = prop && appearanceKind(prop);
   const wholeRoom = appearanceRoom.getAttribute('aria-pressed') === 'true';
-  const { x, y, z } = prop.position;
-  const yaw = prop.yawDegrees;
+  const climate = environment('draft');
+  const canCompare = wholeRoom && climate.lightning;
+  appearanceLightning.hidden = !canCompare;
+  appearanceLightning.disabled = appearanceFailed;
+  if (!canCompare) appearanceLightning.setAttribute('aria-pressed', 'false');
+  appearanceClimate.hidden = !wholeRoom;
+  appearanceClimate.textContent = wholeRoom ? venueClimateText(climate) : '';
   const available = wholeRoom || (kind && hasPreviewCoordinates(prop));
   appearanceView.classList.toggle('prop-appearance-room', wholeRoom);
-  $('prop-appearance-placement').textContent = `X ${x} · Y ${y} · Z ${z} 公尺 · ${yaw}°`;
+  const position = prop?.position;
+  $('prop-appearance-placement').textContent = position
+    ? `X ${position.x} · Y ${position.y} · Z ${position.z} 公尺 · ${prop.yawDegrees}°` : '';
   appearanceAngle.disabled = !available || appearanceFailed;
   appearanceView.hidden = !available || appearanceFailed;
   if (!available || appearanceFailed) {
     closePropAppearance();
     appearanceStatus.textContent = appearanceFailed ? '這個瀏覽器目前無法顯示 3D 預覽。'
+      : !prop ? '選取物件，或切換「全房」查看環境。'
       : kind ? '座標或角度超出可預覽範圍。' : '這個素材沒有可預覽的 3D 模型。';
     return;
   }
@@ -3009,17 +3019,18 @@ function updatePropAppearance() {
     });
     const omitted = state.props.length - props.length;
     appearanceStatus.textContent = omitted ? `${omitted} 件物件因素材或座標無法顯示。` : '';
-    appearance.showRoom(props, overhead);
+    appearance.showRoom(props, overhead, climate, appearanceLightning.getAttribute('aria-pressed') === 'true');
   } else {
     appearanceStatus.textContent = '';
-    appearance.show(kind, prop.position, yaw, overhead);
+    appearance.show(kind, prop.position, prop.yawDegrees, overhead);
   }
 }
 appearancePanel.addEventListener('toggle', updatePropAppearance);
-for (const button of [appearanceAngle, appearanceRoom]) button.addEventListener('click', () => {
+for (const button of [appearanceAngle, appearanceRoom, appearanceLightning]) button.addEventListener('click', () => {
   button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
   updatePropAppearance();
 });
+for (const id of ['draft-weather', 'draft-time', 'draft-lightning']) $(id).addEventListener('change', updatePropAppearance);
 appearanceView.addEventListener('webglcontextlost', () => {
   appearanceFailed = true;
   updatePropAppearance();

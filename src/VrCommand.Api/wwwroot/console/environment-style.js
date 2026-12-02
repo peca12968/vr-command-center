@@ -8,6 +8,9 @@ export function environmentStyle(tick, weather, night, lightning, phase) {
     sun: flash ? 2.5 : night ? .08 : 1.15, ambient: night ? .18 : .65,
     sky: [night ? .035 : weather === 'Clear' ? .30 : .20, night ? .05 : weather === 'Clear' ? .42 : .25, night ? .085 : weather === 'Clear' ? .52 : .30], flash, running };
 }
+export function environmentPreviewStyle(weather, night, compareLightning) {
+  return environmentStyle(compareLightning ? PERIOD : 0, weather, night, compareLightning, 'Running');
+}
 export function rainPoint(room, index, tick) {
   if (!Number.isInteger(room) || room < 1 || room > 5 || !Number.isInteger(index) || index < 0 || index >= 128 || !Number.isSafeInteger(tick) || tick < 0 || tick > MAX_TICK) throw new Error('Invalid rain sample');
   return { x: (room - 3) * 14 + ((index * 73 + room * 17) % 997) / 997 * 12 - 6,
