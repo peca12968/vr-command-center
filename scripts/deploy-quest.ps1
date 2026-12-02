@@ -1,8 +1,9 @@
 [CmdletBinding(DefaultParameterSetName='Player')]
 param(
     [Parameter(Mandatory, ParameterSetName='Player')][Parameter(Mandatory, ParameterSetName='Refresh')][Parameter(Mandatory, ParameterSetName='PlayerTracking')][Parameter(Mandatory, ParameterSetName='WindowsReceipt')][string]$ClientConfig,
-    [Parameter(ParameterSetName='Player')][Parameter(ParameterSetName='Bundle')][Parameter(Mandatory, ParameterSetName='Refresh')][Parameter(ParameterSetName='Smoke')][string]$Serial,
-    [Parameter(ParameterSetName='Player')][Parameter(ParameterSetName='Bundle')][Parameter(ParameterSetName='Refresh')][Parameter(ParameterSetName='Smoke')][Parameter(ParameterSetName='PrepareApks')][ValidateNotNullOrEmpty()][string]$AdbPath,
+    [Parameter(ParameterSetName='Player')][Parameter(ParameterSetName='Bundle')][Parameter(Mandatory, ParameterSetName='Refresh')][Parameter(ParameterSetName='Smoke')][Parameter(ParameterSetName='InspectApk')][string]$Serial,
+    [Parameter(ParameterSetName='Player')][Parameter(ParameterSetName='Bundle')][Parameter(ParameterSetName='Refresh')][Parameter(ParameterSetName='Smoke')][Parameter(ParameterSetName='PrepareApks')][Parameter(ParameterSetName='InspectApk')][ValidateNotNullOrEmpty()][string]$AdbPath,
+    [Parameter(Mandatory, ParameterSetName='InspectApk')][switch]$InspectInstalledApk,
     [Parameter(Mandatory, ParameterSetName='Smoke')][switch]$SmokeTest,
     [Parameter(ParameterSetName='Smoke')][switch]$ResumeSmokeTest,
     [Parameter(ParameterSetName='Smoke')][Parameter(ParameterSetName='Player')][Parameter(ParameterSetName='Bundle')][switch]$RequireOpenXR,
@@ -24,7 +25,7 @@ param(
     [Parameter(ParameterSetName='Bundle')][Parameter(ParameterSetName='CapturePlan')][switch]$AllowPartialMap,
     [Parameter(Mandatory, ParameterSetName='CapturePlan')][switch]$ReadCapturePlan,
     [Parameter(ParameterSetName='Bundle')][ValidateRange(1,2147483647)][int]$ExpectedVersionCode,
-    [Parameter(ParameterSetName='Player')][Parameter(ParameterSetName='Bundle')][Parameter(ParameterSetName='Smoke')][Parameter(ParameterSetName='PrepareApks')][ValidateNotNullOrEmpty()][string]$ReleaseReport,
+    [Parameter(ParameterSetName='Player')][Parameter(ParameterSetName='Bundle')][Parameter(ParameterSetName='Smoke')][Parameter(ParameterSetName='PrepareApks')][Parameter(ParameterSetName='InspectApk')][ValidateNotNullOrEmpty()][string]$ReleaseReport,
     [Parameter(ParameterSetName='Player')][Parameter(ParameterSetName='Bundle')][Parameter(ParameterSetName='Smoke')][Parameter(ParameterSetName='PrepareApks')][ValidateNotNullOrEmpty()][string]$ApkPath,
     [Parameter(ParameterSetName='Player')][Parameter(ParameterSetName='Bundle')][switch]$UseInstalledApk,
     [Parameter(Mandatory, ParameterSetName='PrepareApks')][switch]$PrepareQuestApks,
@@ -1230,16 +1231,26 @@ function Get-MappedQuestStatus($Row, $Inventory, [int]$VersionCode, [string]$Exp
         return $result
     }
     $target = @('-t', [string]$connected.TransportId)
+    $status = Get-QuestInstalledApkStatus $target $VersionCode $ExpectedHash -AllowMissingApk:$AllowMissingApk -UpgradeFrom $UpgradeFrom
+    foreach ($entry in $status.GetEnumerator()) { $result[$entry.Key] = $entry.Value }
+    return $result
+}
+
+function Get-QuestInstalledApkStatus([string[]]$Target, [int]$VersionCode, [string]$ExpectedHash, [switch]$AllowMissingApk, $UpgradeFrom) {
+    $result = [ordered]@{ status = 'ready' }
     $model = Invoke-QuestAdb ($target + @('shell', 'getprop', 'ro.product.model')) 2>$null
     if ($LASTEXITCODE -ne 0) { $result.status = 'model-unavailable'; return $result }
     if (([string]$model).Trim() -cne 'Quest 3') { $result.status = 'wrong-model'; return $result }
     $packages = @(Invoke-QuestAdb ($target + @('shell', 'pm', 'list', 'packages', '-e', '--show-versioncode', '--user', 'current', 'com.vrcommand.quest')) 2>$null)
     if ($LASTEXITCODE -ne 0) { $result.status = 'package-query-failed'; return $result }
     $rows = @($packages | Where-Object { $_ -cmatch '\Apackage:com\.vrcommand\.quest versionCode:[0-9]+\s*\z' })
-    if ($AllowMissingApk -and $packages.Count -eq 0) {
+    # Android filters by substring. Check retained packages when only unrelated apps are enabled.
+    $otherEnabled = '\Apackage:(?!com\.vrcommand\.quest )[A-Za-z0-9_.]+ versionCode:[0-9]+\s*\z'
+    if ($AllowMissingApk -and $rows.Count -eq 0 -and @($packages -cnotmatch $otherEnabled).Count -eq 0) {
         $knownPackages = @(Invoke-QuestAdb ($target + @('shell', 'pm', 'list', 'packages', '-u', '--user', 'current', 'com.vrcommand.quest')) 2>$null)
         if ($LASTEXITCODE -ne 0) { $result.status = 'package-query-failed'; return $result }
-        if ($knownPackages.Count -eq 0) {
+        $otherKnown = '\Apackage:(?!com\.vrcommand\.quest\s*\z)[A-Za-z0-9_.]+\s*\z'
+        if (@($knownPackages -cnotmatch $otherKnown).Count -eq 0) {
             $result.status = 'install-required'
             return $result
         }
@@ -2373,6 +2384,20 @@ $isVenueKit = (Test-Path -LiteralPath $kitReport -PathType Leaf) -or (Test-Path 
 # Whole-venue plan and tracking checks do not need a game release. A device map can also request a version-only check.
 $usesRelease = $PSCmdlet.ParameterSetName -ne 'Bundle' -or ($RoomId -or ($DeviceMap -and -not $ExpectedVersionCode -and -not $VerifyTrackedSeats))
 if ($isVenueKit -and $usesRelease -and -not $ReleaseReport) { $ReleaseReport = $kitReport }
+if ($PSCmdlet.ParameterSetName -eq 'InspectApk') {
+    if (-not $InspectInstalledApk) { throw 'Specify -InspectInstalledApk to check the installed game.' }
+    if (-not $ReleaseReport) { throw 'Provide -ReleaseReport or use the extracted venue kit.' }
+    $release = Read-QuestRelease $ReleaseReport
+    $target = Get-SingleQuestTarget $Serial
+    $installed = Get-QuestInstalledApkStatus $target $release.versionCode $release.sha256 -AllowMissingApk
+    $report = [ordered]@{ phase = 'quest-installed-apk'; status = $installed.status
+        expectedVersionCode = $release.versionCode; installedVersionCode = $installed.versionCode
+        apkVerified = $installed.apkVerified -eq $true; venueReleaseReportSha256 = $release.reportSha256 }
+    $report | ConvertTo-Json -Compress
+    if (-not $report.apkVerified) { exit 1 }
+    return
+}
+
 if ($PSCmdlet.ParameterSetName -eq 'PrepareApks') {
     if (-not $PrepareQuestApks) { throw 'Specify -PrepareQuestApks to prepare the mapped Quest APKs.' }
     if ($CheckOnly -and $ApkPreparationPlan) { throw 'Use -ApkPreparationPlan when applying an APK preflight plan.' }

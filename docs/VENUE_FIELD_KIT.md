@@ -179,6 +179,14 @@ Quest 3 的 MR 部署會在電腦上先核對票券房號與三個地面標記�
 .\scripts\deploy-quest.ps1 -SmokeTest -CheckOnly -RequireOpenXR
 ```
 
+已安裝遊戲的 Quest 3 可在分配席位前核對版本。接上一台已授權頭盔，在解壓目錄執行下列指令。若有多台已授權裝置，請加上 `-Serial` 指定序號。
+
+```powershell
+.\scripts\deploy-quest.ps1 -InspectInstalledApk
+```
+
+工具會讀取目前使用者的遊戲版本碼及已安裝 APK 的 SHA-256，與本包的發行報告比對。看到 `ready` 和 `apkVerified: true` 才表示兩者均符合。版本不同時會列出預期與實際讀到的版本碼。查核期間可保留現有遊戲及席位設定。
+
 首次安裝時，請準備已開啟開發者模式、允許本機 USB 偵錯的 Quest 3，以及 Android SDK 的 `adb.exe`。填入頭盔序號後，工具會查核防火牆條件、APK 及裝置型號，啟動後查核 OpenXR 顯示與輸入。可使用 `ANDROID_HOME` 中的 platform-tools 或 PATH 上的 ADB，也可以用 `-AdbPath` 指定現場的執行檔。若防火牆查核略過啟動，可繼續使用上方的唯讀診斷。
 
 ```powershell

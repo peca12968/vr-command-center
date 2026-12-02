@@ -1,5 +1,13 @@
 # Quest 3 接入與工具鏈
 
+在解壓的場館包中，可先對單台 Quest 3 執行唯讀遊戲版本查核，適合尚未分配房間或席位時使用。僅接一台已授權的頭盔時可以省略 `-Serial`。工具會比對場館包的發行報告、頭盔目前使用者啟用的遊戲版本碼，以及頭盔上 APK 的 SHA-256。
+
+```powershell
+.\scripts\deploy-quest.ps1 -InspectInstalledApk -Serial '<裝置序號>'
+```
+
+`ready` 表示已安裝的遊戲與場館發行檔相符。`install-required` 表示此使用者缺少遊戲，`version-mismatch` 表示版本碼不同，`apk-hash-mismatch` 表示同版號的檔案內容不同。輸出包含預期與實際讀到的版本碼。此查核可在遊戲開場前執行，無須安裝、啟動遊戲或寫入席位票券。從開發目錄執行時，請加上 `-ReleaseReport` 指定發行報告。
+
 目前遊戲工程為 0.50.14（Android 版本碼 79）。任務簡報已加入控制器更換與追蹤恢復時的按鍵處理，並已用 Android、Windows 兩份 Unity 編譯設定驗證。現有場館安裝包仍提供遊戲 0.50.12；0.50.14 的 APK、Windows 玩家與實機測試待完成。 [玩家簡報操作](PLAYER_BRIEFING.md)
 
 遊戲工程 0.50.13（Android 版本碼 78）在 Android 獨立執行與 Windows 玩家端都啟用 Meta Quest Touch Plus 互動設定，並保留 Oculus Touch。Windows 端另保留 VIVE Focus 3 控制器設定，供相容的 PC 串流環境使用。場館包 0.31.312 內的遊戲為 0.50.12，更新 Touch Plus 設定後的 Windows 玩家及 APK 仍待建置與實機驗收。 [Unity Touch Plus 設定](https://docs.unity3d.com/Packages/com.unity.xr.openxr@1.19/api/UnityEngine.XR.OpenXR.Features.Interactions.MetaQuestTouchPlusControllerProfile.html)

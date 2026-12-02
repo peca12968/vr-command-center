@@ -3532,6 +3532,32 @@ function Invoke-WebRequest($Uri, $Method, $ContentType, $Headers, $Body, [switch
             self.assertEqual({alignment, 'vr-connection.json'}, {file.name for file in directory.iterdir()})
         self.assertNotIn('v2.', result.stdout)
 
+    def test_inspect_installed_quest_apk_before_assigning_a_seat(self):
+        release, _, environment = self.release_report()
+        report_hash = hashlib.sha256(release.read_bytes()).hexdigest()
+        command = ['pwsh', '-NoProfile', '-NonInteractive', '-File', ROOT / 'scripts/deploy-quest.ps1',
+                   '-InspectInstalledApk', '-Serial', 'fixture-03', '-ReleaseReport', release,
+                   '-AdbPath', ROOT / 'tests/fixtures/mock-quest-fleet.ps1']
+        cases = [('', 'ready', 64), ('wrong-model', 'wrong-model', None),
+                 ('version-mismatch', 'version-mismatch', 63), ('apk-hash-mismatch', 'apk-hash-mismatch', 64),
+                 ('other-app-only', 'install-required', None), ('package-disabled', 'package-unavailable', None),
+                 ('bad-package-list', 'package-unavailable', None), ('bad-retained-list', 'package-unavailable', None)]
+        for index, (fault, status, version) in enumerate(cases):
+            with self.subTest(fault=fault):
+                fleet = self.root / str(index)
+                fleet.mkdir()
+                result = subprocess.run(command, env={**os.environ, **environment, 'VR_QUEST_FLEET_FIXTURE': str(fleet),
+                    'VR_QUEST_FLEET_FAULTS': json.dumps({'fixture-03': fault})}, capture_output=True, encoding='utf-8', timeout=30)
+                self.assertEqual(0 if status == 'ready' else 1, result.returncode, result.stderr)
+                self.assertEqual(json.loads(result.stdout), {'phase': 'quest-installed-apk', 'status': status,
+                    'expectedVersionCode': 64, 'installedVersionCode': version, 'apkVerified': status == 'ready',
+                    'venueReleaseReportSha256': report_hash})
+                commands = (fleet / 'transport.log').read_text().splitlines()
+                self.assertEqual(commands[0], 'devices -l')
+                self.assertTrue(all(line.startswith(('-t 103 shell getprop ', '-t 103 shell pm list ',
+                    '-t 103 shell pm path ', '-t 103 shell sha256sum ')) for line in commands[1:]), commands)
+                self.assertFalse((fleet / 'fixture-03').exists())
+
     def test_prepare_quest_apks_before_tickets_and_without_launching(self):
         mapping, assignments = self.device_map()
         release, document, release_env = self.release_report()

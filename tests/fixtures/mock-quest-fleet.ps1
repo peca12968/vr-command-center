@@ -114,6 +114,8 @@ switch -CaseSensitive ($args[3]) {
                 $calls = @(Get-Content -LiteralPath (Join-Path $root 'adb.log') | Where-Object { $_ -ceq $query })
                 if ($calls.Count -ge 2) { [IO.File]::WriteAllText((Join-Path $root "before-install-$serial"), 'swapped') }
             }
+            if ($fault -ceq 'other-app-only') { 'package:com.vrcommand.quest.preview'; exit 0 }
+            if ($fault -ceq 'bad-retained-list') { 'query incomplete'; exit 0 }
             if (-not $appMissing -or $fault -ceq 'package-disabled') { 'package:com.vrcommand.quest' }
             exit 0
         }
@@ -129,6 +131,9 @@ switch -CaseSensitive ($args[3]) {
             exit 0
         }
         if (($args[4..10] -join ' ') -cne 'list packages -e --show-versioncode --user current com.vrcommand.quest') { exit 98 }
+        if ($fault -ceq 'other-app-only') { 'package:com.vrcommand.quest.preview versionCode:99'; exit 0 }
+        if ($fault -ceq 'bad-package-list') { 'package:com.vrcommand.quest versionCode:?'; exit 0 }
+        if ($fault -ceq 'bad-retained-list') { exit 0 }
         if ($appMissing -or $fault -ceq 'package-disabled') { exit 0 }
         if ($fault -ceq 'package-missing') { "package:com.vrcommand.quest.other versionCode:$versionCode" }
         elseif ($fault -ceq 'version-mismatch') { "package:com.vrcommand.quest versionCode:$($versionCode - 1)" }
