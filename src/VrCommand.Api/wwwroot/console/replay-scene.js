@@ -2,7 +2,7 @@ import {PLAYER_BODY_ASSETS,playerBodyFactory,posePlayerBody} from './player-body
 import { cameraGroundTarget } from './camera-ground-target.js';
 import * as THREE from './vendor/three/three.module.js';
 import { EnvironmentView } from './environment-view.js';
-import { fieldPropFactory, supportedAssets, REFINED_ASSETS, FIELD_ASSETS, LEGACY_ASSETS } from './field-props.js';
+import { fieldPropFactory, supportedAssets, REFINED_ASSETS, LEGACY_ASSETS } from './field-props.js';
 import { RIFLE_ASSETS, serviceRifleFactory, placeRifle } from './service-rifle.js';
 import { WEAPON_ACTION_ASSETS, weaponActionsFactory, applyWeaponPose } from './weapon-actions.js';
 import { COMBATANT_ASSETS, opponentFactory, poseOpponent } from './combatants.js';
@@ -37,6 +37,7 @@ export class ReplayScene {
   clear(group) {
     const geometries = new Set(), materials = new Set();
     group.traverse(object => {
+      if (object.isInstancedMesh) object.dispose();
       if (object.geometry && !object.geometry.userData.serviceRifleShared && !object.geometry.userData.enemyModelShared) geometries.add(object.geometry);
       for (const material of Array.isArray(object.material) ? object.material : [object.material]) if (material) materials.add(material);
     });
@@ -68,25 +69,55 @@ export class ReplayScene {
       const grid = new THREE.GridHelper(12, 24, 0x8b9b6c, 0x4c6354); grid.position.set(roomX(room), -.005, 0); this.stage.add(grid);
       const boundary = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[-6,-6],[6,-6],[6,6],[-6,6]].map(([x,z]) => new THREE.Vector3(roomX(room) + x, .01, z))), new THREE.LineBasicMaterial({ color: 0xc1d281 })); this.stage.add(boundary);
     }
-    const createProp = [FIELD_ASSETS, RIFLE_ASSETS, COMBATANT_ASSETS, WEAPON_ACTION_ASSETS, ARMED_ASSETS, COMBAT_EFFECT_ASSETS, PLAYER_FIRE_ASSETS, PLAYER_BODY_ASSETS].includes(assetSet) && recording.props.length ? fieldPropFactory(recordedAssets) : null;
-    let propTriangles = 0;
-    for (const prop of recording.props) {
-      if (createProp) {
-        const mesh = createProp(prop.kind); mesh.position.copy(point(prop.feet)); mesh.rotation.y = prop.yaw * Math.PI / 180;
-        propTriangles += mesh.geometry.index.count / 3; this.stage.add(mesh); continue;
-      }
-      const half = prop.kind === 'Barrel' ? [.35, .6, .35] : [1, .45, .35];
-      // These are the exact box colliders used by the simulation, not decorative geometry.
-      const mesh = this.mesh(new THREE.BoxGeometry(half[0] * 2, half[1] * 2, half[2] * 2), prop.kind === 'Barrel' ? 0x6b8e91 : 0xa59a69);
-      mesh.position.copy(point(prop.feet)).add(new THREE.Vector3(0, half[1], 0)); mesh.rotation.y = prop.yaw * Math.PI / 180; this.stage.add(mesh);
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0xc9d4ba })); mesh.add(edges);
-      propTriangles += mesh.geometry.index.count / 3;
-    }
+    const propTriangles = recordedAssets === LEGACY_ASSETS
+      ? this.loadPrimitiveProps(recording.props)
+      : this.loadFieldProps(recording.props, recordedAssets);
     this.canvas.dataset.assetSet = recordedAssets; this.canvas.dataset.propTriangles = String(propTriangles);
     this.canvas.dataset.rifleTriangles = String(this.rifles?.triangles || 0); this.canvas.dataset.rifleCount = '0';
     this.canvas.dataset.enemyTriangles = String(this.opponents?.triangles || 0); this.canvas.dataset.enemyPoses = '[]'; this.canvas.dataset.weaponPoses = '[]'; this.canvas.dataset.enemyFirePoses='[]'; this.canvas.dataset.playerFirePoses='[]';
     this.defaultTarget = new THREE.Vector3(recording.roomIds.reduce((sum, id) => sum + roomX(id), 0) / recording.roomIds.length, .8, 0);
     this.defaultRadius = recording.roomIds.length === 5 ? 49 : 15; this.preset('overview');
+  }
+  loadPrimitiveProps(props) {
+    let triangles = 0;
+    for (const prop of props) {
+      const half = prop.kind === 'Barrel' ? [.35, .6, .35] : [1, .45, .35];
+      // These are the exact box colliders used by the simulation, not decorative geometry.
+      const mesh = this.mesh(new THREE.BoxGeometry(half[0] * 2, half[1] * 2, half[2] * 2), prop.kind === 'Barrel' ? 0x6b8e91 : 0xa59a69);
+      mesh.position.copy(point(prop.feet)).add(new THREE.Vector3(0, half[1], 0)); mesh.rotation.y = prop.yaw * Math.PI / 180; this.stage.add(mesh);
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0xc9d4ba })); mesh.add(edges);
+      triangles += mesh.geometry.index.count / 3;
+    }
+    return triangles;
+  }
+  loadFieldProps(props, profile) {
+    if (!props.length) return 0;
+    // Separate the five rooms so a close-up can cull off-screen batches.
+    const groups = new Map();
+    for (const prop of props) {
+      const key = prop.roomId + '/' + prop.kind;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(prop);
+    }
+    const make = fieldPropFactory(profile), pose = new THREE.Object3D();
+    let triangles = 0;
+    for (const batch of groups.values()) {
+      const { kind, roomId } = batch[0];
+      const { geometry, material } = make(kind);
+      const mesh = new THREE.InstancedMesh(geometry, material, batch.length);
+      mesh.name = 'Room ' + roomId + ' / ' + kind;
+      for (const [index, prop] of batch.entries()) {
+        pose.position.copy(prop.feet);
+        pose.rotation.y = prop.yaw * Math.PI / 180;
+        pose.updateMatrix();
+        mesh.setMatrixAt(index, pose.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      triangles += mesh.count * geometry.index.count / 3;
+      this.stage.add(mesh);
+    }
+    return triangles;
   }
   actor(key, enemy) {
     if (this.actors.has(key)) return this.actors.get(key);

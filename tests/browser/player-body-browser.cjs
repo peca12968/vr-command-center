@@ -20,5 +20,62 @@ module.exports=async function({context,tokens,base,root,screenshots,check}){
   await page.screenshot({path:path.join(screenshots,'player-body-replay.png'),fullPage:true});
   const tracked=structuredClone(d);for(const f of tracked.frames)for(const p of f.players)if(p.rig.kind!=='None')p.rig.kind='Tracked';await page.locator('#replay-file').setInputFiles({name:'tracked-shape.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(tracked))});await page.waitForFunction(()=>JSON.parse(document.querySelector('#replay-canvas').dataset.playerBodyPoses||'[]').every(p=>!p.arms));check((await rows()).every(p=>!p.arms),'Tracked fixture keeps its real joint markers and hides synthetic glove arms without claiming headset evidence');
   await load(playerFireFixture(sample));check(await page.locator('#replay-canvas').getAttribute('data-player-body-triangles')==='0'&&errors.length===0,'Retained player-fire recordings keep old player shapes and release new body resources without page errors');
+  const batchEvidence = await page.evaluate(async recording => {
+    const { ReplayScene } = await import('/console/replay-scene.js');
+    const { validateRecording } = await import('/console/replay-model.js');
+    const container = document.createElement('div');
+    container.style.cssText = 'position:fixed;left:0;top:0;width:800px;height:450px;pointer-events:none';
+    const canvas = document.createElement('canvas');
+    container.append(canvas);
+    document.body.append(container);
+    const scene = new ReplayScene(canvas, () => {}, () => {});
+    try {
+      const roomIds = [1, 2, 3, 4, 5];
+      const props = roomIds.flatMap(roomId => Array.from({ length: 500 }, (_, index) => ({
+        id: crypto.randomUUID(), roomId, kind: index % 2 ? 'Barrel' : 'Sandbag',
+        feet: { x: (roomId - 3) * 14 + (index % 25 - 12) * .4, y: 0, z: (Math.floor(index / 25) - 10) * .5 },
+        yaw: index % 360,
+      })));
+      const replacement = props.findLastIndex(p => p.roomId === recording.props[0].roomId && p.kind === recording.props[0].kind);
+      props[replacement] = recording.props[0];
+      const refined = { ...recording, assetSet: 'field-props-v2', roomIds, props };
+      validateRecording(refined);
+      scene.load(refined);
+      const batchMeshes = scene.stage.children.filter(mesh => mesh.isInstancedMesh);
+      const instanceCount = batchMeshes.reduce((total, mesh) => total + mesh.count, 0);
+      const drawn = [];
+      let releasedBatches = 0, releasedAtlas = 0;
+      for (const mesh of batchMeshes) {
+        mesh.onBeforeRender = () => drawn.push(mesh.name);
+        mesh.addEventListener('dispose', () => releasedBatches++);
+      }
+      batchMeshes[0].material.map.addEventListener('dispose', () => releasedAtlas++);
+      const matrix = batchMeshes.find(mesh => mesh.name === 'Room 5 / Barrel').instanceMatrix.array.slice(16, 32);
+      scene.restoreView({ target: [0, .8, 0], theta: 0, phi: .08, radius: 72 });
+      const all = drawn.splice(0);
+      scene.preset('top', 5);
+      const focused = drawn.splice(0);
+      scene.load(recording);
+      const legacyTriangles = Number(canvas.dataset.propTriangles);
+      const legacyBatches = scene.stage.children.filter(mesh => mesh.isInstancedMesh).length;
+      scene.reset();
+      return { instanceCount, all, focused, matrix: [...matrix], releasedBatches, releasedAtlas, legacyTriangles, legacyBatches };
+    } finally {
+      scene.observer.disconnect();
+      scene.renderer.dispose();
+      container.remove();
+    }
+  }, d);
+  await fs.writeFile(path.join(screenshots, 'spectator-prop-batches.json'), JSON.stringify(batchEvidence, null, 2));
+  check(batchEvidence.instanceCount === 2500 && batchEvidence.all.length === 10 && new Set(batchEvidence.all).size === 10,
+    'The five-room overview submits 2,500 props in 10 room/material batches');
+  check(batchEvidence.focused.length < 10 && batchEvidence.focused.includes('Room 5 / Sandbag') && batchEvidence.focused.includes('Room 5 / Barrel'),
+    'Focusing on room five keeps both meshes and culls out-of-view room batches');
+  const yaw = 3 * Math.PI / 180;
+  const expected = [Math.cos(yaw), 0, -Math.sin(yaw), 0, 0, 1, 0, 0, Math.sin(yaw), 0, Math.cos(yaw), 0, 24.4, 0, -5, 1];
+  check(batchEvidence.matrix.every((value, index) => Math.abs(value - expected[index]) < .00001),
+    'Instanced scenery retains the saved metre position and yaw');
+  check(batchEvidence.releasedBatches === 10 && batchEvidence.releasedAtlas === 1 && batchEvidence.legacyTriangles === 386 && batchEvidence.legacyBatches === 1,
+    'Reloading an earlier replay releases instance buffers and the refined atlas and restores the earlier drum');
  }catch(e){await page.screenshot({path:path.join(screenshots,'player-body-failure.png'),fullPage:true}).catch(()=>{});throw e;}finally{await page.close();}
 };
