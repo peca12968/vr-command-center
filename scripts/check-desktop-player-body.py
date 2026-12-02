@@ -44,7 +44,7 @@ def run(v):
  v.stage('review',note='Inspect six actual observer PNGs and acknowledge review.done; no input or poses injected',probeDirectory=str(probe))
  v.wait(lambda:(v.directory/'review.done').exists(),180,'actual image review');(probe/'finish.request').write_text('Stop this diagnostic only',encoding='utf-8');final=v.wait(lambda:(r if(r:=report(True))and r['complete']else None),15,'body probe finish')
  assert final['audioSamples']==final['callbackCount']==0
- sealed=v.seal(e);assert sealed['world']['header']['assetSet']=='player-body-v1'and sealed['world']['header']['playerPresentationVersion']==1
+ sealed=v.seal(e);assert sealed['world']['header']['assetSet'] in ('player-body-v1','field-props-v2')and sealed['world']['header']['playerPresentationVersion']==1
  for p in sealed['statistics']['players']:assert p['ammoUsed']==(1 if p['playerId']==target_id else 0)and p['health']==100 and p['damageTaken']==0 and p['kills']==0
  v.save('player-body-result.json',{'observerId':observer['id'],'targetId':target_id,'probe':final,'gaitCapture':gait,'pausedFrame':paused,'pausedMaximumTransformDelta':paused_delta,'pausedReloadFrame':f,'source':'Actual two Windows clients / keyboard / own observer GPU','headsets':0,'poseOrWeaponInjected':False,'replayStatisticsMatch':sealed['replayStatisticsMatch']})
  v.evidence.extend(['Two real PC players show original military body from an actual observer camera','Actual target movement produces nonzero running gait; paused clock / gait identical and native endpoints within one micrometre','Actual Space / R drives saved adaptive glove arms while original ammo rules remain','Explicit bounded GPU finish, final replay / combat seal and no injected pose or input']);v.summary()

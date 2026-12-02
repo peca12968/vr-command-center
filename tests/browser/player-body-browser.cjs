@@ -7,6 +7,12 @@ module.exports=async function({context,tokens,base,root,screenshots,check}){
  const load=async data=>{await page.locator('#replay-file').setInputFiles({name:'player-body.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});await page.waitForFunction(set=>document.querySelector('#replay-canvas').dataset.assetSet===set,data.assetSet);};
  try{await page.goto(base+'/console/');await page.locator('#login-key').fill(tokens.Master);await page.locator('#login-form button').click();await page.locator('#tab-replay').click();await load(d);
   check(Number(await page.locator('#replay-canvas').getAttribute('data-player-body-triangles'))>300&&await page.locator('#replay-canvas').getAttribute('data-rifle-triangles')==='264','Player replay renders the new military head, vest, legs and arms while preserving the original rifle');
+  await load({ ...d, assetSet: 'field-props-v2' });
+  const canvas = page.locator('#replay-canvas');
+  check(await canvas.getAttribute('data-prop-triangles') === '370' && Number(await canvas.getAttribute('data-player-body-triangles')) > 300,
+    'Refined recording loads the pressed-steel drum with the retained player body');
+  await load(d);
+  check(await canvas.getAttribute('data-prop-triangles') === '386', 'Loading the earlier recording restores the original drum');
   const i=d.frames.findIndex(f=>f.players.some(p=>p.walking)&&f.tick%12===3);if(i<0)throw Error('Fixture lacks nonzero player gait');await page.locator('#replay-timeline').fill(String(i));
   const rows=()=>page.locator('#replay-canvas').getAttribute('data-player-body-poses').then(JSON.parse),first=await rows(),p=d.frames[i].players[0],pose=playerBodyPose(p,d.frames[i].tick),row=first.find(v=>v.id===p.id);
   check(row&&Math.abs(row.stride-pose.stride)<.00001&&row.arms&&row.head.every((v,k)=>Math.abs(v-[p.head.x,p.head.y,p.head.z][k])<.00001)&&row.rightWrist.every((v,k)=>Math.abs(v-pose.right.wrist[k])<.00001),'Rendered player head and adaptive glove wrist match the saved rig and accepted gait clock');

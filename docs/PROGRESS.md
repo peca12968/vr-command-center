@@ -1,5 +1,9 @@
 # 開發進度
 
+## 2026-12-02 場景物件美術細化
+
+完成沙包、油桶的 2D 概念圖與兩輪 3D 材質調整。兩件新版物件共 613 個頂點、770 個三角形，沿用遊戲場地尺寸。已用 Windows、Android、Editor 三套 Unity 編譯設定編譯程式集，並驗證封裝控制台可以讀取新舊錄製。25 項 Node 測試、網格法線和尺寸核對及瀏覽器回放檢查通過。防火牆唯讀查核略過 Unity Editor 啟動，場館包內仍為遊戲 0.50.12，新美術的原生建置、shader 與頭盔幀率待驗。 [美術方向與模型](FIELD_PROPS.md) · [回放證據](../artifacts/refined-props-05015/test/replay.json) · [編譯紀錄](../artifacts/refined-props-05015/compilation.json)
+
 ## 2026-12-02 單台 Quest 安裝版本查核
 
 場館工具新增 `-InspectInstalledApk`，可在指定席位前比對 Quest 3 目前使用者的遊戲版本與安裝檔雜湊。解壓的場館包已使用模擬裝置逐一驗證版本相符、版本不同、同版本內容不同。Windows 在本次唯讀檢查中列出零台 Meta USB 裝置，實機查核仍待執行。 [解壓查核結果](../artifacts/quest-inspection-031327/zip-inspection.json) · [現場操作](QUEST3.md)

@@ -30,3 +30,29 @@ test('only explicit supported profiles can select the new appearance', () => {
   for (const value of ['primitives-v1', 'field-props-v1', 'service-rifle-v1']) assert.ok(supportedAssets(value));
   for (const value of [null, '', 'field-props-v99', '../field-props-v1', undefined]) assert.equal(supportedAssets(value), false);
 });
+
+test('refined props reuse the atlas and fit the recorded shapes within the mobile geometry budget', async () => {
+  const { REFINED_PROPS } = await import('../../src/VrCommand.Api/wwwroot/console/field-props-v2-data.js');
+  const bytes = await readFile(new URL('../../clients/unity/Assets/VrCommand/Resources/VrCommand/field-props-v2.json', import.meta.url));
+  assert.deepEqual(REFINED_PROPS, JSON.parse(bytes));
+  const factory = fieldPropFactory(REFINED_PROPS.assetSet);
+  const bags = factory('Sandbag'), barrel = factory('Barrel');
+  assert.equal(factory('Sandbag').geometry, bags.geometry);
+  assert.equal(bags.material, barrel.material);
+  assert.equal(bags.material.map.image.data.length, 256 * 128 * 4);
+  assert.ok(bags.material.map.generateMipmaps);
+  for (const [mesh, size, triangles] of [[bags, [2,.9,.7], 400], [barrel, [.7,1.2,.7], 370]]) {
+    const geometry = mesh.geometry;
+    assert.equal(geometry.index.count, triangles * 3);
+    assert.equal(geometry.attributes.uv.count, geometry.attributes.position.count);
+    assert.ok(geometry.attributes.uv.array.every(n => n >= 0 && n <= 1));
+    const {min,max} = geometry.boundingBox;
+    for (const [axis,extent] of ['x','y','z'].map((axis,i) => [axis,size[i]]))
+      assert.ok(Math.abs(max[axis] - min[axis] - extent) < .0001);
+    geometry.dispose();
+  }
+  let released = false;
+  bags.material.map.addEventListener('dispose', () => { released = true; });
+  bags.material.dispose();
+  assert.ok(released);
+});

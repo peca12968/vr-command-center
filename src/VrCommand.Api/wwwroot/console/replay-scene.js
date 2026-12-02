@@ -2,7 +2,7 @@ import {PLAYER_BODY_ASSETS,playerBodyFactory,posePlayerBody} from './player-body
 import { cameraGroundTarget } from './camera-ground-target.js';
 import * as THREE from './vendor/three/three.module.js';
 import { EnvironmentView } from './environment-view.js';
-import { fieldPropFactory, supportedAssets, FIELD_ASSETS, LEGACY_ASSETS } from './field-props.js';
+import { fieldPropFactory, supportedAssets, REFINED_ASSETS, FIELD_ASSETS, LEGACY_ASSETS } from './field-props.js';
 import { RIFLE_ASSETS, serviceRifleFactory, placeRifle } from './service-rifle.js';
 import { WEAPON_ACTION_ASSETS, weaponActionsFactory, applyWeaponPose } from './weapon-actions.js';
 import { COMBATANT_ASSETS, opponentFactory, poseOpponent } from './combatants.js';
@@ -44,8 +44,10 @@ export class ReplayScene {
     group.clear();
   }
   load(recording) {
-    const assetSet = recording.assetSet === undefined ? LEGACY_ASSETS : recording.assetSet;
-    if (!supportedAssets(assetSet)) throw new Error('不支援的錄製素材版本。');
+    const recordedAssets = recording.assetSet === undefined ? LEGACY_ASSETS : recording.assetSet;
+    // The refined set changes only the scenery. Actors retain the player-body-v1 presentation.
+    const assetSet = recordedAssets === REFINED_ASSETS ? PLAYER_BODY_ASSETS : recordedAssets;
+    if (!supportedAssets(recordedAssets)) throw new Error('不支援的錄製素材版本。');
     if (![0,1].includes(recording.enemyPresentationVersion ?? 0) || assetSet === COMBATANT_ASSETS && recording.enemyPresentationVersion !== 1) throw new Error('不支援的敵軍姿態版本。');
     if (![0,1].includes(recording.weaponPresentationVersion ?? 0) || [WEAPON_ACTION_ASSETS,ARMED_ASSETS,COMBAT_EFFECT_ASSETS,PLAYER_FIRE_ASSETS,PLAYER_BODY_ASSETS].includes(assetSet) && (recording.weaponPresentationVersion !== 1 || recording.enemyPresentationVersion !== 1)) throw new Error('不支援的武器動作版本。');
     if(![0,1].includes(recording.enemyFireVersion??0) || assetSet===COMBAT_EFFECT_ASSETS && (recording.enemyFireVersion!==1 || recording.enemyPresentationVersion!==1 || recording.weaponPresentationVersion!==1))throw new Error('不支援的敵軍射擊效果版本。');
@@ -66,7 +68,7 @@ export class ReplayScene {
       const grid = new THREE.GridHelper(12, 24, 0x8b9b6c, 0x4c6354); grid.position.set(roomX(room), -.005, 0); this.stage.add(grid);
       const boundary = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[-6,-6],[6,-6],[6,6],[-6,6]].map(([x,z]) => new THREE.Vector3(roomX(room) + x, .01, z))), new THREE.LineBasicMaterial({ color: 0xc1d281 })); this.stage.add(boundary);
     }
-    const createProp = [FIELD_ASSETS, RIFLE_ASSETS, COMBATANT_ASSETS, WEAPON_ACTION_ASSETS, ARMED_ASSETS, COMBAT_EFFECT_ASSETS, PLAYER_FIRE_ASSETS, PLAYER_BODY_ASSETS].includes(assetSet) && recording.props.length ? fieldPropFactory() : null;
+    const createProp = [FIELD_ASSETS, RIFLE_ASSETS, COMBATANT_ASSETS, WEAPON_ACTION_ASSETS, ARMED_ASSETS, COMBAT_EFFECT_ASSETS, PLAYER_FIRE_ASSETS, PLAYER_BODY_ASSETS].includes(assetSet) && recording.props.length ? fieldPropFactory(recordedAssets) : null;
     let propTriangles = 0;
     for (const prop of recording.props) {
       if (createProp) {
@@ -80,7 +82,7 @@ export class ReplayScene {
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0xc9d4ba })); mesh.add(edges);
       propTriangles += mesh.geometry.index.count / 3;
     }
-    this.canvas.dataset.assetSet = assetSet; this.canvas.dataset.propTriangles = String(propTriangles);
+    this.canvas.dataset.assetSet = recordedAssets; this.canvas.dataset.propTriangles = String(propTriangles);
     this.canvas.dataset.rifleTriangles = String(this.rifles?.triangles || 0); this.canvas.dataset.rifleCount = '0';
     this.canvas.dataset.enemyTriangles = String(this.opponents?.triangles || 0); this.canvas.dataset.enemyPoses = '[]'; this.canvas.dataset.weaponPoses = '[]'; this.canvas.dataset.enemyFirePoses='[]'; this.canvas.dataset.playerFirePoses='[]';
     this.defaultTarget = new THREE.Vector3(recording.roomIds.reduce((sum, id) => sum + roomX(id), 0) / recording.roomIds.length, .8, 0);

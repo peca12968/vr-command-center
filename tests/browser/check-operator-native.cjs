@@ -87,6 +87,7 @@ async function main() {
     check(true, 'GUI removal closes only the old native peer and a new admission starts a replacement');
     const world = await api('/sessions/' + session + '/world');
     check(world.header.props.length === 2 && world.header.props[0].feet.x === -31 && world.header.props[1].feet.z === 1.5, 'Real native world recording contains UI-authored room-relative props');
+    const propBudget = { "player-body-v1": 642, "field-props-v2": 770 }[world.header.assetSet];
     async function refresh() {
       await page.locator('#refresh').click(); const state = await api('/sessions/' + session);
       await until(async () => Number((await page.locator('#session-meta').innerText()).match(/序號 (\d+)/)?.[1]) >= state.sequence, 'UI sequence refresh');
@@ -116,9 +117,9 @@ async function main() {
     await page.locator('#tab-world').click(); await page.locator('#world-refresh').click(); await until(async () => (await page.locator('#world-recording option').count()) > 0, 'native recording in console');
     await page.locator('#world-recording').selectOption(session); await page.locator('#world-live').click();
     await until(async () => (await page.locator('#world-environment').innerText()).includes('Storm') || (await page.locator('#world-environment').innerText()).includes('暴風雨'), 'native world observed');
-    check(await page.locator('#world-canvas').getAttribute('data-asset-set') === 'player-body-v1'
-      && Number(await page.locator('#world-canvas').getAttribute('data-prop-triangles')) === 642,
-      'Actual native header selects the same 256-triangle sandbags and 386-triangle drum in live observation');
+    check(await page.locator('#world-canvas').getAttribute('data-asset-set') === world.header.assetSet
+      && Number(await page.locator('#world-canvas').getAttribute('data-prop-triangles')) === propBudget,
+      'Actual native header selects the recorded sandbag and drum geometry in live observation');
     check(await page.locator('#world-canvas').getAttribute('data-rifle-triangles') === '264'
       && Number(await page.locator('#world-canvas').getAttribute('data-rifle-count')) >= 2,
       'Live actual-native observation renders the versioned player rifles from accepted muzzle poses');
@@ -187,8 +188,8 @@ async function main() {
     await until(async () => (await page.locator('#world-timeline').inputValue()) === (await page.locator('#world-timeline').getAttribute('max')), 'replay final seek');
     const finalInfo = await api('/sessions/' + session + '/world');
     await until(async () => (await page.locator('#world-time').innerText()).includes('幀 ' + finalInfo.acceptedSequence), 'rendered final replay frame');
-    check(await page.locator('#world-canvas').getAttribute('data-asset-set') === 'player-body-v1'
-      && Number(await page.locator('#world-canvas').getAttribute('data-prop-triangles')) === 642,
+    check(await page.locator('#world-canvas').getAttribute('data-asset-set') === world.header.assetSet
+      && Number(await page.locator('#world-canvas').getAttribute('data-prop-triangles')) === propBudget,
       'Sealed native replay retains its saved field-prop appearance profile after camera recall / final seek');
     check(await page.locator('#world-canvas').getAttribute('data-rifle-triangles') === '264'
       && Number(await page.locator('#world-canvas').getAttribute('data-rifle-count')) >= 2,

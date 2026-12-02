@@ -74,6 +74,7 @@ jobs:
       - run: python scripts/generate-weather-audio.py --check
       - run: python scripts/generate-combat-audio.py --check
       - run: python scripts/generate-field-props.py --check
+      - run: python scripts/generate-refined-field-props.py --check
       - run: python scripts/generate-service-rifle.py --check
       - run: python scripts/generate-combatants.py --check
       - run: python scripts/generate-weapon-actions.py --check

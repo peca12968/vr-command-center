@@ -6,8 +6,8 @@ namespace VrCommand.Simulation
 {
     public static class WorldAssetSets
     {
-        public const string Legacy = "primitives-v1", FieldProps = "field-props-v1", ServiceRifle = "service-rifle-v1", Combatants = "combatants-v1", WeaponActions = "weapon-actions-v1", ArmedCombatants = "armed-combatants-v1", CombatEffects = "combat-effects-v1", PlayerFire = "player-fire-v1", PlayerBody = "player-body-v1";
-        public static bool Supported(string value) => value == Legacy || value == FieldProps || value == ServiceRifle || value == Combatants || value == WeaponActions || value == ArmedCombatants || value == CombatEffects || value == PlayerFire || value == PlayerBody;
+        public const string Legacy = "primitives-v1", FieldProps = "field-props-v1", ServiceRifle = "service-rifle-v1", Combatants = "combatants-v1", WeaponActions = "weapon-actions-v1", ArmedCombatants = "armed-combatants-v1", CombatEffects = "combat-effects-v1", PlayerFire = "player-fire-v1", PlayerBody = "player-body-v1", RefinedFieldProps = "field-props-v2";
+        public static bool Supported(string value) => value == Legacy || value == FieldProps || value == ServiceRifle || value == Combatants || value == WeaponActions || value == ArmedCombatants || value == CombatEffects || value == PlayerFire || value == PlayerBody || value == RefinedFieldProps;
     }
     [Serializable] public sealed class RecordedVector
     {
@@ -151,7 +151,7 @@ namespace VrCommand.Simulation
                 || header.enemyPresentationVersion < 0 || header.enemyPresentationVersion > EnemyPresentation.Version
                 || header.playerFireVersion < 0 || header.playerFireVersion > PlayerFirePresentation.Version
                 || header.playerPresentationVersion<0||header.playerPresentationVersion>1
-                || (header.assetSet==WorldAssetSets.PlayerBody && (header.playerPresentationVersion!=1 || header.playerFireVersion!=1 || header.enemyFireVersion!=1 || header.enemyPresentationVersion!=1 || header.weaponPresentationVersion!=1))
+                || ((header.assetSet==WorldAssetSets.PlayerBody || header.assetSet==WorldAssetSets.RefinedFieldProps) && (header.playerPresentationVersion!=1 || header.playerFireVersion!=1 || header.enemyFireVersion!=1 || header.enemyPresentationVersion!=1 || header.weaponPresentationVersion!=1))
                 || header.combatAudioVersion < 0 || header.combatAudioVersion > CombatAudioPresentation.Version
                 || (header.combatAudioVersion==1 && (header.enemyFireVersion!=1 || header.playerFireVersion!=1))
                 || (header.assetSet == WorldAssetSets.PlayerFire && (header.playerFireVersion!=1 || header.enemyFireVersion!=1 || header.enemyPresentationVersion!=1 || header.weaponPresentationVersion!=1))
