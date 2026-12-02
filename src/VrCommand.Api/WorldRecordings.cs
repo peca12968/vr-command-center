@@ -58,6 +58,30 @@ public sealed partial class WorldRecordings : IDisposable
         }
     }
 
+    internal readonly record struct WatchProgress(long AcceptedSequence, long DurationMilliseconds, bool Complete, string Updated)
+    {
+        internal WorldRecordingInfo ApplyTo(WorldRecordingInfo initial) => initial with
+        {
+            AcceptedSequence = AcceptedSequence,
+            DurationMilliseconds = DurationMilliseconds,
+            Complete = Complete,
+            UpdatedAtUtc = DateTimeOffset.Parse(Updated),
+            CapturedAtUtc = initial.CapturedAtUtc?.AddMilliseconds(DurationMilliseconds - initial.DurationMilliseconds)
+        };
+    }
+
+    internal WatchProgress ReadWatchProgress(Guid id, OperatorIdentity actor)
+    {
+        manager.Get(id, actor);
+        lock (gate)
+        {
+            using var command = Command("SELECT accepted,duration,complete,updated FROM recordings WHERE session=$id", ("$id", id.ToString("D")));
+            using var row = command.ExecuteReader();
+            if (!row.Read()) throw new KeyNotFoundException("No world recording for this session.");
+            return new(row.GetInt64(0), row.GetInt64(1), row.GetInt64(2) != 0, row.GetString(3));
+        }
+    }
+
     private readonly object gate = new();
     private readonly SqliteConnection db;
     private readonly SessionManager manager;

@@ -367,13 +367,19 @@ public static class WorldRoutes
         }
         try
         {
-            await Send("header", WorldRecordings.ObservationInfo(info, observerRoomId));
+            // The recording header is immutable. Poll mutable counters without loading its geometry.
+            var initial = WorldRecordings.ObservationInfo(info, observerRoomId);
+            await Send("header", initial);
+            WorldFrameView? pending = null;
             while (!cancellation.IsCancellationRequested)
             {
                 var delay = 50;
-                if (!saved) info = store.Info(id, actor);
-                if (!replay) sequence = Math.Max(1, info.AcceptedSequence);
-                var frame = sequence <= info.AcceptedSequence && sequence != sent ? store.Frame(id, sequence, actor) : null;
+                var progress = saved ? default : store.ReadWatchProgress(id, actor);
+                var accepted = saved ? initial.AcceptedSequence : progress.AcceptedSequence;
+                var complete = saved ? initial.Complete : progress.Complete;
+                if (!replay) sequence = Math.Max(1, accepted);
+                var frame = sequence <= accepted && sequence != sent
+                    ? pending ?? store.Frame(id, sequence, actor) : null;
                 if (frame is not null)
                 {
                     startMilliseconds ??= frame.Packet.elapsedMilliseconds;
@@ -381,25 +387,36 @@ public static class WorldRoutes
                     if (!replay || due <= clock.ElapsedMilliseconds)
                     {
                         var visible = observerRoomId is int room ? store.ObservationFrame(id, frame, room, propRooms!, actor) : frame;
-                        await Send("frame", visible); sent = sequence; if (replay) { sequence++; continue; }
+                        await Send("frame", visible);
+                        sent = sequence;
+                        pending = null;
+                        if (replay) { sequence++; continue; }
                     }
-                    else delay = (int)Math.Clamp(Math.Ceiling(due - clock.ElapsedMilliseconds), 1, 50);
+                    else
+                    {
+                        // Replay waits for this frame's playback time across polling iterations.
+                        pending = frame;
+                        delay = (int)Math.Clamp(Math.Ceiling(due - clock.ElapsedMilliseconds), 1, 50);
+                    }
                 }
                 if (heartbeat.ElapsedMilliseconds >= 1000)
                 {
+                    var status = saved ? initial : progress.ApplyTo(initial);
                     if (compactHeartbeat)
                         await Send("heartbeat", new
                         {
-                            info.Header.sessionId, info.Header.streamId, observerRoomId,
-                            info.AcceptedSequence, info.DurationMilliseconds, info.Complete, info.UpdatedAtUtc, info.CapturedAtUtc
+                            status.Header.sessionId, status.Header.streamId, observerRoomId,
+                            status.AcceptedSequence, status.DurationMilliseconds, status.Complete, status.UpdatedAtUtc, status.CapturedAtUtc
                         });
                     else
-                        await Send("status", WorldRecordings.ObservationInfo(info, observerRoomId));
+                        await Send("status", status);
                     heartbeat.Restart();
                 }
-                if (replay ? (saved || info.Complete) && sequence > info.AcceptedSequence
-                    : info.Complete && sent == info.AcceptedSequence)
-                { await Send(saved ? "saved-end" : "complete", WorldRecordings.ObservationInfo(info, observerRoomId)); return; }
+                if (replay ? (saved || complete) && sequence > accepted : complete && sent == accepted)
+                {
+                    await Send(saved ? "saved-end" : "complete", saved ? initial : progress.ApplyTo(initial));
+                    return;
+                }
                 await Task.Delay(delay, cancellation);
             }
         }
