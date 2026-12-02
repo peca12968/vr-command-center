@@ -1,5 +1,9 @@
 # 開發進度
 
+## 任務編輯器的物件 3D 預覽
+
+控制台 0.31.329 可從場景配置直接查看選取的沙包或油桶，支援斜視與正上方。預覽使用沙包與油桶的新版模型，跟隨草稿座標、角度與復原。瀏覽器測試核對模型在小數 Z 座標時仍正確置中、俯視旋轉與平面圖一致、儲存後重新載入的配置，以及預覽模組載入失敗時仍能編輯。另有 11 項物件與配置復原測試通過。此輪驗證涵蓋瀏覽器與封裝管理服務，Quest 3 上的新模型仍待建置與實機驗證。 [配置操作](LAYOUT.md#查看選取物件的-3d-外觀) · [俯視實測圖](../artifacts/prop-appearance-031329/sandbag-overhead.png) · [場館包](../artifacts/prop-appearance-031329/VRCommand-Venue-0.31.329-final.zip)
+
 ## 2026-12-02 場景物件美術細化
 
 完成沙包、油桶的 2D 概念圖與兩輪 3D 材質調整。兩件新版物件共 613 個頂點、770 個三角形，沿用遊戲場地尺寸。已用 Windows、Android、Editor 三套 Unity 編譯設定編譯程式集，並驗證封裝控制台可以讀取新舊錄製。25 項 Node 測試、網格法線和尺寸核對及瀏覽器回放檢查通過。防火牆唯讀查核略過 Unity Editor 啟動，場館包內仍為遊戲 0.50.12，新美術的原生建置、shader 與頭盔幀率待驗。 [美術方向與模型](FIELD_PROPS.md) · [回放證據](../artifacts/refined-props-05015/test/replay.json) · [編譯紀錄](../artifacts/refined-props-05015/compilation.json)

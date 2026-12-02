@@ -2947,12 +2947,69 @@ async function saveMission(revise = false) {
     body: draftDefinition() };
   await sendPending();
 }
+const appearancePanel = $('prop-appearance-panel');
+const appearanceAngle = $('prop-appearance-angle');
+const appearanceView = $('prop-appearance-view');
+const appearanceStatus = $('prop-appearance-status');
+let appearance, appearanceModule, appearanceLoading = false, appearanceFailed = false;
+
+function closePropAppearance() {
+  appearance?.dispose();
+  appearance = null;
+}
+function updatePropAppearance() {
+  const prop = state.props[state.prop];
+  if (!appearancePanel.open || $('missions-view').hidden || !prop) {
+    closePropAppearance();
+    appearanceFailed = false;
+    return;
+  }
+  const kind = prop.assetId === 'sandbag' ? 'Sandbag' : prop.assetId === 'barrel' ? 'Barrel' : null;
+  const { x, y, z } = prop.position;
+  const yaw = prop.yawDegrees;
+  const available = kind && [x, y, z, yaw].every(Number.isFinite) && Math.abs(y) <= 8;
+  $('prop-appearance-placement').textContent = `X ${x} · Y ${y} · Z ${z} 公尺 · ${yaw}°`;
+  appearanceAngle.disabled = !available || appearanceFailed;
+  appearanceView.hidden = !available || appearanceFailed;
+  if (!available || appearanceFailed) {
+    closePropAppearance();
+    appearanceStatus.textContent = appearanceFailed ? '這個瀏覽器目前無法顯示 3D 預覽。'
+      : kind ? '座標或角度超出可預覽範圍。' : '這個素材沒有可預覽的 3D 模型。';
+    return;
+  }
+  if (!appearanceModule) {
+    if (appearanceLoading) return;
+    appearanceLoading = true;
+    appearanceStatus.textContent = '載入物件模型…';
+    import('./prop-appearance.js').then(module => { appearanceModule = module; })
+      .catch(() => { appearanceFailed = true; })
+      .finally(() => { appearanceLoading = false; updatePropAppearance(); });
+    return;
+  }
+  if (!appearance) {
+    try { appearance = appearanceModule.createPropAppearance(appearanceView); }
+    catch { appearanceFailed = true; updatePropAppearance(); return; }
+  }
+  appearanceStatus.textContent = '';
+  appearance.show(kind, prop.position, yaw, appearanceAngle.getAttribute('aria-pressed') === 'true');
+}
+appearancePanel.addEventListener('toggle', updatePropAppearance);
+appearanceAngle.addEventListener('click', () => {
+  appearanceAngle.setAttribute('aria-pressed', String(appearanceAngle.getAttribute('aria-pressed') !== 'true'));
+  updatePropAppearance();
+});
+appearanceView.addEventListener('webglcontextlost', () => {
+  appearanceFailed = true;
+  updatePropAppearance();
+}, true);
+
 function renderProps(updateInspector = true) {
   clearPropCopies();
   renderPropHistory();
   drawLayoutProps($('prop-layer'), state.props, state.prop);
   propMove.update(updateInspector);
   placement.scheduleDraft();
+  updatePropAppearance();
   if (!updateInspector) return;
   fillOptions('prop-select', state.props.length ? state.props.map((p, i) => [String(i), `${i + 1} · ${p.assetId}`]) : [['', '尚無物件']], String(state.prop));
   $('prop-inspector').hidden = state.prop < 0;
@@ -3124,6 +3181,7 @@ function tab(name, worldTarget = null) {
   if (trackingRoom == null) delete trackingReturn.dataset.roomId;
   else trackingReturn.dataset.roomId = trackingRoom;
   for (const candidate of ['operations', 'missions', 'replay', 'world']) { const active = candidate === name; $(candidate + '-view').hidden = !active; $('tab-' + candidate).classList.toggle('active', active); $('tab-' + candidate).setAttribute('aria-pressed', String(active)); }
+  updatePropAppearance();
   replay.active(name === 'replay'); world.active(name === 'world', worldTarget); readiness.active(name === 'operations'); connections.active(name === 'operations');
   roomReadiness.active(name === 'operations');
   closure.active(name === 'operations');

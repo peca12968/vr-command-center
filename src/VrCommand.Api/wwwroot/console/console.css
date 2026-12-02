@@ -117,3 +117,5 @@
 #world-frame-jump label span,#player-replay-jump label span{white-space:nowrap}
 #world-frame-number,#player-replay-number{width:12ch}
 #notice .button-row{margin-top:10px}
+
+#prop-appearance-view{height:12rem;background:#161f1a;border:1px solid var(--line);border-radius:5px;overflow:hidden;margin:.65rem 0}.prop-appearance-canvas{display:block;width:100%;height:100%}
