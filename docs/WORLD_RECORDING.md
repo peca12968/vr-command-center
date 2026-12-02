@@ -354,6 +354,8 @@ v0.13 首選 checksummed binary 世界來源，共用 Unity／.NET publisher、�
 | PUT `.../world/cameras/{cameraId}` | 以新的非空 GUID 保存不可變位置；相同 ID／內容重試確認原結果 |
 | DELETE `.../world/cameras/{cameraId}` | 移除自己的位置；原 ID 重試可確認，不復活已移除資料 |
 
+即時觀戰請求可加上 `status=compact`。每秒的 `heartbeat` 包含場次與串流 ID、觀戰房號、接受序號、保存時間及封存狀態。每次連線的 `header` 與封存的 `complete` 仍回傳完整錄製資料。省略參數時，服務每秒回傳原有的完整 `status`。回放沿用原本格式。
+
 鏡頭端點僅 Master／RoomController 可用，每次均重新檢查錄製存在及目前房間讀取範圍，GameServer／Internal 不作控制台使用。命名空間使用完整 OperatorIdentity（ID、角色、房間），不是瀏覽器或員工帳號；共用同一控制台身分的視窗共用設定，Master 也不讀取其他控制台的鏡頭收藏。PUT body 為 `{ "name": "東側沙包", "view": { "target": [-14,0.8,0], "theta": 0.6, "phi": 0.9, "radius": 15 } }`；名稱 1–60 字元、不含控制字元／前後空白；target 三個有限分量各 ±120 m、theta ±π、phi 0.06–1.5、radius 2–240 m。不同內容重用 ID 為 409；未知／他人的 ID 移除為 404，已移除的同身分 ID 重試為 204。有效鏡頭超過 24 個時新保存為 409，同 ID 已接受的重試仍可確認。回傳位置包含 id、name、view、createdAtUtc、deleted。
 
 WebSocket 使用一般 Authorization Bearer 握手；不可將頭盔玩家票券當成 GameServer 憑證。每條新 socket 先送 header。UTF-8 文字訊息上限 1 MiB；不接受二進位或未知訊息種類。

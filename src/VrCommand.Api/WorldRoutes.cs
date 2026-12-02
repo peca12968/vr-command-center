@@ -317,6 +317,7 @@ public static class WorldRoutes
         var mode = context.Request.Query["mode"].ToString();
         if (mode is not ("" or "live" or "replay")) throw new ArgumentException("Use live or replay observation mode.");
         var replay = mode == "replay";
+        var compactHeartbeat = !replay && context.Request.Query["status"] == "compact";
         var from = context.Request.Query["fromMs"].ToString();
         long milliseconds = 0;
         if (from.Length > 0 && (!long.TryParse(from, out milliseconds) || milliseconds < 0)) throw new ArgumentException("Invalid replay seek time.");
@@ -385,7 +386,17 @@ public static class WorldRoutes
                     else delay = (int)Math.Clamp(Math.Ceiling(due - clock.ElapsedMilliseconds), 1, 50);
                 }
                 if (heartbeat.ElapsedMilliseconds >= 1000)
-                { await Send("status", WorldRecordings.ObservationInfo(info, observerRoomId)); heartbeat.Restart(); }
+                {
+                    if (compactHeartbeat)
+                        await Send("heartbeat", new
+                        {
+                            info.Header.sessionId, info.Header.streamId, observerRoomId,
+                            info.AcceptedSequence, info.DurationMilliseconds, info.Complete, info.UpdatedAtUtc, info.CapturedAtUtc
+                        });
+                    else
+                        await Send("status", WorldRecordings.ObservationInfo(info, observerRoomId));
+                    heartbeat.Restart();
+                }
                 if (replay ? (saved || info.Complete) && sequence > info.AcceptedSequence
                     : info.Complete && sent == info.AcceptedSequence)
                 { await Send(saved ? "saved-end" : "complete", WorldRecordings.ObservationInfo(info, observerRoomId)); return; }

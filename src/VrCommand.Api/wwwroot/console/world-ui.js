@@ -1190,7 +1190,7 @@ export function mountWorld(getKey, unauthorized, describeEnemies, canWriteClips,
     const signal = playerReview || witness ? AbortSignal.any([own.signal, AbortSignal.timeout(8000)]) : own.signal;
     if (nextMode === 'live') { bindScoresReturn(); received = 0; savedLimit = null; savedFinished = false; reviewPlayer = null; clearClip(); }
     const limit = nextMode === 'live' ? null : replayLimit;
-    let hasHeader = false, streamGeometry = '', reachedSavedEnd = false, lastSequence = sequence === null ? null : sequence - 1;
+    let hasHeader = false, streamHeader, streamGeometry = '', reachedSavedEnd = false, lastSequence = sequence === null ? null : sequence - 1;
     let recentJump = Boolean(target?.sourceKey || returnLiveSource || (clip && sequence < frame?.packet.sequence));
     let playerFrame = null, playerComplete = false, witnessFrame = null;
     const initialLiveSequence = Math.max(target?.initialFrame ?? 0,
@@ -1213,7 +1213,8 @@ export function mountWorld(getKey, unauthorized, describeEnemies, canWriteClips,
     try {
       const position = sequence === null ? `fromMs=${Math.round(milliseconds)}` : `fromFrame=${sequence}`;
       const scope = observerRoom === null ? '' : `&observerRoomId=${observerRoom}`;
-      const url = `/api/sessions/${id}/world/watch?mode=${nextMode}&${position}&rate=${$('world-speed').value}${limit === null ? '' : `&throughFrame=${limit}`}${scope}`;
+      const statusMode = nextMode === 'live' ? '&status=compact' : '';
+      const url = `/api/sessions/${id}/world/watch?mode=${nextMode}&${position}&rate=${$('world-speed').value}${limit === null ? '' : `&throughFrame=${limit}`}${scope}${statusMode}`;
       let stream;
       try { stream = await response(url, signal); }
       catch (error) {
@@ -1237,16 +1238,27 @@ export function mountWorld(getKey, unauthorized, describeEnemies, canWriteClips,
           while ((end = buffer.indexOf('\n\n')) >= 0) {
             const event = buffer.slice(0, end); buffer = buffer.slice(end + 2);
             const lines = event.split('\n'), type = lines.find(line => line.startsWith('event: '))?.slice(7), raw = lines.find(line => line.startsWith('data: '))?.slice(6);
-            if (!raw) continue; const data = JSON.parse(raw);
-            const sourceRecord = ['header', 'status', 'complete', 'saved-end'].includes(type);
+            if (!raw) continue;
+            let data = JSON.parse(raw);
+            const compact = type === 'heartbeat';
+            const sourceRecord = compact || ['header', 'status', 'complete', 'saved-end'].includes(type);
             if ((sourceRecord || type === 'frame') && (data.observerRoomId ?? null) !== observerRoom)
               throw new Error('回應的觀戰房間不同。');
             if (sourceRecord) {
-              if (observerRoom !== null && !matchesRoomRecording(data, observerRoom)) throw new Error('標頭含其他房間的資料。');
-              const source = observationKey(data);
-              if ((expectedGeometry && source !== expectedGeometry) || (streamGeometry && source !== streamGeometry))
-                throw new Error('回應的錄製來源不同。');
               if (type !== 'header' && !hasHeader) throw new Error('缺少觀戰串流的錄製標頭。');
+              if (compact) {
+                const { sessionId, streamId, acceptedSequence, durationMilliseconds, complete, updatedAtUtc, capturedAtUtc } = data;
+                if (nextMode !== 'live' || sessionId !== streamHeader.sessionId || streamId !== streamHeader.streamId
+                  || !Number.isSafeInteger(durationMilliseconds) || durationMilliseconds < 0
+                  || typeof updatedAtUtc !== 'string' || (capturedAtUtc !== null && typeof capturedAtUtc !== 'string'))
+                  throw new Error('即時觀戰的定期狀態與錄製來源不符。');
+                data = { ...info, acceptedSequence, durationMilliseconds, complete, updatedAtUtc, capturedAtUtc };
+              } else {
+                if (observerRoom !== null && !matchesRoomRecording(data, observerRoom)) throw new Error('標頭含其他房間的資料。');
+                const source = observationKey(data);
+                if ((expectedGeometry && source !== expectedGeometry) || (streamGeometry && source !== streamGeometry))
+                  throw new Error('回應的錄製來源不同。');
+              }
               if (nextMode === 'live') {
                 if (!Number.isSafeInteger(data.acceptedSequence) || data.acceptedSequence < Math.max(announcedLiveSequence, lastLiveSequence, initialLiveSequence)
                   || typeof data.complete !== 'boolean' || (announcedLiveComplete && !data.complete))
@@ -1283,7 +1295,7 @@ export function mountWorld(getKey, unauthorized, describeEnemies, canWriteClips,
                   throw new Error('已保存片段的尾端不符。');
                 if (!clip) savedLimit = data.acceptedSequence;
               }
-              hasHeader = true; streamGeometry = observationKey(data);
+              hasHeader = true; streamHeader = data.header; streamGeometry = observationKey(data);
               if (!clip) { info = pendingSeal; savedFinished = false; }
               showRecording(target?.roomId);
             } else if (type === 'frame') {
@@ -1332,7 +1344,7 @@ export function mountWorld(getKey, unauthorized, describeEnemies, canWriteClips,
               if (!playerFrame || playerComplete || !matchesTarget(data, target)) throw new Error('回應的世界封存範圍不同。');
               info = data; playerComplete = true;
             }
-            else if (type === 'status' || type === 'complete') { if (!clip) { info = pendingSeal; status(); } }
+            else if (compact || type === 'status' || type === 'complete') { if (!clip) { info = pendingSeal; status(); } }
             else if (type === 'saved-end' && limit !== null) {
               const tail = clip ? limit : savedLimit;
               if (!hasHeader || reachedSavedEnd || data.acceptedSequence !== tail || lastSequence !== tail

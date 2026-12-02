@@ -194,7 +194,7 @@ class Publisher:
         return info
 
 
-def next_event(response):
+def next_event(response, *, include_heartbeat=False):
     for _ in range(16):
         line = response.readline()
         if not line:
@@ -203,7 +203,7 @@ def next_event(response):
             kind = line[7:].decode().strip()
             data = response.readline()
             assert data.startswith(b'data: ') and response.readline() in (b'\n', b'\r\n')
-            if kind != 'status':
+            if kind != 'status' and (kind != 'heartbeat' or include_heartbeat):
                 return kind, json.loads(data[6:])
     raise AssertionError('Observation ended before the expected SSE event')
 
@@ -482,7 +482,7 @@ def check_mode(venue, mode):
         scope = 'observerRoomId=5'
         with venue.response(observed.world + '/watch?' + scope, role='Room1', status=403):
             pass
-        with venue.response(observed.world + '/watch?' + scope, role='Room5') as live:
+        with venue.response(observed.world + '/watch?' + scope + '&status=compact', role='Room5') as live:
             metadata = next_event(live)
             assert metadata[0] == 'header' and metadata[1]['observerRoomId'] == 5
             kind, visible = next_event(live)
@@ -492,6 +492,11 @@ def check_mode(venue, mode):
             assert len(running['frame']['players']) == 5 and {player['roomId'] for player in running['frame']['players']} == {5}
             assert {enemy['roomId'] for enemy in running['frame']['enemies']} == {5}
             assert len(running['events']) == 1 and running['events'][0]['damage'] == 20
+
+            kind, heartbeat = next_event(live, include_heartbeat=True)
+            assert kind == 'heartbeat' and heartbeat['observerRoomId'] == 5 and heartbeat['acceptedSequence'] == 3
+            assert heartbeat['sessionId'] == observed.session['id'] and heartbeat['streamId'] == observed.stream_id
+            assert heartbeat['complete'] is False and 'header' not in heartbeat
 
             ended = venue.phase('End', 'end')
             closure_route = '/api/venue/closure/' + ended['requestId']
