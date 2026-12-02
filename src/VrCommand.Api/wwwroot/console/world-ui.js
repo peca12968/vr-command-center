@@ -15,6 +15,17 @@ const time = milliseconds => (milliseconds / 1000).toFixed(2) + ' 秒';
 const phases = { Preparing: '準備中', Running: '執行中', Paused: '已暫停', Ended: '已結束' };
 const shortId = id => id && id !== '00000000-0000-0000-0000-000000000000' ? id.slice(0, 8) : '—';
 const roomName = room => room === 'all' ? '全部房間' : '房間 ' + room;
+const sceneryLabels = {
+  'field-props-v1': '沙包與油桶 v1',
+  'service-rifle-v1': '沙包與油桶 v1 · 玩家步槍',
+  'combatants-v1': '沙包與油桶 v1 · 步槍／敵軍模型',
+  'weapon-actions-v1': '沙包與油桶 v1 · 敵軍模型／換彈動作',
+  'armed-combatants-v1': '沙包與油桶 v1 · 敵軍持槍／換彈',
+  'combat-effects-v1': '沙包與油桶 v1 · 敵軍射擊效果',
+  'player-fire-v1': '沙包與油桶 v1 · 玩家與敵軍射擊效果',
+  'player-body-v1': '沙包與油桶 v1 · 玩家模型與射擊效果',
+  'field-props-v2': '沙包與油桶 v2 · 玩家模型與射擊效果',
+};
 const LIVE_RETRY_DELAYS = [500, 1000, 2000, 3000, 3000, 3000, 3000, 3000];
 const LIVE_RETRY_WINDOW_MILLISECONDS = 20000;
 const LIVE_IDLE_MILLISECONDS = 6000;
@@ -1160,7 +1171,11 @@ export function mountWorld(getKey, unauthorized, describeEnemies, canWriteClips,
     bindBriefing(info);
     cameras.bind(info.header.sessionId);
     cameraForm.bind(info.header.sessionId);
-    message(`${info.header.origin} · ${info.header.rulesVersion} · ${info.header.assetSet === 'player-fire-v1' ? '軍事掩體／玩家及敵軍射擊效果 v1（依保存射線）' : info.header.assetSet === 'combat-effects-v1' ? '軍事掩體／敵軍射擊閃光及後座 v1（依保存射線）' : info.header.assetSet === 'armed-combatants-v1' ? '軍事掩體／敵軍雙手持槍／換彈 v1（合成姿勢）' : info.header.assetSet === 'weapon-actions-v1' ? '軍事掩體／人形敵軍／換彈動作 v1（合成手套非追蹤）' : info.header.assetSet === 'combatants-v1' ? '軍事掩體／步槍／人形敵軍 v1（命中採粗略包圍盒）' : info.header.assetSet === 'service-rifle-v1' ? '軍事掩體／玩家步槍 v1（命中／碰撞採包圍盒）' : info.header.assetSet === 'field-props-v1' ? '軍事掩體 v1（命中／碰撞採包圍盒）' : '基本幾何素材'} · ${info.header.calibration === 'quest-room-mr-v1' ? 'Quest 3 MR 錄製設定。' : 'VR 未校正。'}頭手來源請見角色資訊。${info.header.environmentVersion === 1 ? '環境聲光 v1 依保存的模擬時間重建，非原始音軌。' : '舊錄製沒有聲光效果版本，僅保留原有光霧顯示。'}`);
+    const { header } = info;
+    const scenery = sceneryLabels[header.assetSet] ?? '基本幾何素材';
+    const calibration = header.calibration === 'quest-room-mr-v1' ? 'Quest 3 MR 錄製設定。' : 'VR 未校正。';
+    const weather = header.environmentVersion === 1 ? '環境聲光依保存的模擬時間重建。' : '此錄製沿用原有光霧顯示。';
+    message(`${header.origin} · ${header.rulesVersion} · ${scenery} · ${header.props.length} 件物件。命中與碰撞採用包圍盒。${calibration}頭手來源請見角色資訊。${weather}`);
     status();
   }
   async function connect(nextMode, milliseconds = 0, sequence = null, replayLimit = savedLimit, target = null, clip = false, liveRetry = null) {
