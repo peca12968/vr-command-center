@@ -1321,6 +1321,10 @@ function renderVenueBegin(targets, waiting, policy, playersPerRoom) {
   const signature = JSON.stringify([rows, locked, policy, playersPerRoom]);
   if (list.dataset.rows === signature) return;
   list.dataset.rows = signature;
+  const matrix = $('venue-begin-seats');
+  const focused = document.activeElement;
+  const focusKey = (list.contains(focused) || matrix.contains(focused)) ? focused.dataset.beginFocus : '';
+  const actionKey = (row, action) => `${row.roomId}/${row.sessionId}/${row.sessionSequence}/${action}`;
   list.replaceChildren(...rows.map(row => {
     const { roomId, sessionId, state: status, text, origin, mode, alignment } = row;
     const item = element('li', `房間 ${roomId} · ${text}` + (mode ? ` · ${mode}` : '')
@@ -1331,6 +1335,7 @@ function renderVenueBegin(targets, waiting, policy, playersPerRoom) {
       const button = element('button', '查看名冊', 'quiet small');
       button.type = 'button'; button.disabled = locked;
       button.setAttribute('aria-label', `查看房間 ${roomId} 名冊`);
+      button.dataset.beginFocus = actionKey(row, 'roster');
       button.addEventListener('click', () => void openVenueRoster(row));
       item.append(' ', button);
     }
@@ -1338,12 +1343,12 @@ function renderVenueBegin(targets, waiting, policy, playersPerRoom) {
       const button = element('button', '查看 MR 校正', 'quiet small');
       button.type = 'button'; button.disabled = locked;
       button.setAttribute('aria-label', `查看房間 ${roomId} MR 校正`);
+      button.dataset.beginFocus = actionKey(row, 'alignment');
       button.addEventListener('click', () => void openVenueAlignment(row));
       item.append(' ', button);
     }
     return item;
   }));
-  const matrix = $('venue-begin-seats');
   matrix.hidden = !rows.some(row => row.seats);
   const byHeadset = $('venue-begin-headsets');
   const headsetSummary = policy === 'tracking' ? venueTrackedHeadsetSummary(rows, playersPerRoom) : '';
@@ -1367,6 +1372,7 @@ function renderVenueBegin(targets, waiting, policy, playersPerRoom) {
         button.type = 'button'; button.disabled = locked;
         button.setAttribute('aria-label', vacant ? `填寫房間 ${row.roomId} 第 ${index + 1} 席名冊`
           : `查看房間 ${row.roomId} 第 ${index + 1} 席名冊：${beginSeatLabels[status]}`);
+        button.dataset.beginFocus = actionKey(row, `${vacant ? 'vacant' : 'seat'}-${index + 1}`);
         button.addEventListener('click', () => vacant ? void openVacantBeginSeat(row, index + 1) : void openVenueRoster(row, index + 1));
         cell.replaceChildren(button);
       }
@@ -1376,6 +1382,11 @@ function renderVenueBegin(targets, waiting, policy, playersPerRoom) {
     }
     return tr;
   })));
+  if (focusKey && !$('venue-phase').hidden) {
+    const sameAction = Array.from($('venue-phase').querySelectorAll('[data-begin-focus]')).find(button =>
+      button.dataset.beginFocus === focusKey && !button.disabled && !button.closest('[hidden]'));
+    (sameAction ?? $('venue-phase-title')).focus({ preventScroll: true });
+  }
 }
 function renderConfirmedVenueBegin(locked) {
   const panel = $('venue-begin-observe'), list = $('venue-begin-observe-rooms');
