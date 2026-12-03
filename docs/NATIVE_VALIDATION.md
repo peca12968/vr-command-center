@@ -28,6 +28,7 @@ Prepare 現在重用已保存的 Arena 與 PlayerAvatar，載入已保存物件�
 先建置最新 API 與 Desktop，再執行：
 
 ```powershell
+$env:VR_COMMAND_UNATTENDED = '1'
 python scripts/smoke-unity-player.py
 python scripts/smoke-unity-player.py --linked
 # 隔離 .NET 建置時，可用 --api-dll 指定同次輸出：
@@ -38,7 +39,7 @@ python scripts/smoke-unity-player.py --linked
 
 驗證兩位玩家入場及 Simulated rig、Running tick、敵軍 AI 的已確認傷害、暫停凍結、End 後戰鬥與世界精確封存、回放末幀／統計一致及活動場次清空。以同一條 SSE 串流的錄影起始 UTC 加上實際收到畫格的經過毫秒數，計算該格的來源年齡。Begin 後取樣須符合既有 1.5 秒門檻，適用於同機快測。
 
-即時寫入的 SQLite 與 Unity 原始 journal 預設放在 `%LOCALAPPDATA%/VrCommand/UnitySmokeRuns`。可用 `--runtime-root` 指定另一個本機 SSD 資料夾，或用 `--runtime-on-artifact-drive` 明確測試專案所在磁碟的即時寫入。所有受測程序退出後，工具將原始檔複製到 `artifacts/unity-player-smoke` 下該輪的 `runtime-snapshot`，與摘要、程式記錄及私有測試設定一同保存。工具只結束自己建立的場次與程序。`-batchmode -nographics` 的驗收範圍為同機模擬入場、觀戰、統計與封存。
+即時寫入的 SQLite 與 Unity 原始 journal 預設跟著本次產物存到 `artifacts/unity-player-smoke/<時間-識別>/`，也可用既有的 `--runtime-on-artifact-drive` 明確選用預設位置。這台開發機的專案在 F 槽，若要另指定 `--runtime-root`，請選 F 槽路徑。使用獨立目錄時，工具等受測程序退出後才將原始檔複製到本次的 `runtime-snapshot/`。工具只結束自己建立的場次與程序。`-batchmode -nographics` 的驗收範圍為同機模擬入場、觀戰、統計與封存。
 
 ## 觀戰排隊修正
 

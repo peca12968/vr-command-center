@@ -11,16 +11,16 @@
 先依 DESKTOP 建置目前 API 與 Desktop，再於專案根目錄執行：
 
 ```powershell
-$venueData = Join-Path $env:LOCALAPPDATA 'VrCommand\SimulationRuns'
-python scripts/start-desktop-venue.py --runtime-root $venueData --visible-room 1
+$env:VR_COMMAND_UNATTENDED = '1'
+python scripts/start-desktop-venue.py --visible-room 1
 # 全部無圖形：--visible-room 0；練習時間：--duration 60..1800
 # 自動驗證獨立、房間重用及之後新開的 Linked 場：
-python scripts/start-desktop-venue.py --check --runtime-root $venueData
+python scripts/start-desktop-venue.py --check
 ```
 
-本機 F 槽是 USB 硬碟，五房持續持久寫入時觀戰曾落後約 14 秒，未達原有 1.5 秒門檻；降低工作執行緒或移除場景物件都未解決。4 KiB 持久寫入的短測平均 F 槽 17.17 ms、C 槽 NVMe 1.75 ms，並非完整磁碟基準或效能保證。上述命令明確選用 SSD 保存本次全新隔離 SQLite／journal，程式碼與播放器仍在 F 槽，沒有關閉 durable flush、丟棄幀或放寬門檻。
+本機 F 槽是 USB 硬碟，五房持續持久寫入時觀戰曾落後約 14 秒，未達原有 1.5 秒門檻；降低工作執行緒或移除場景物件都未解決。4 KiB 持久寫入的短測平均 F 槽 17.17 ms、C 槽 NVMe 1.75 ms，並非完整磁碟基準或效能保證。當時另在 C 槽 SSD 測得較低延遲。F 槽的 1.5 秒門檻仍待原生重驗。
 
-執行中 SQLite 與 Unity 原始記錄預設寫入 `%LOCALAPPDATA%/VrCommand/DesktopVenueRuns` 下的新目錄。本機可用 `--runtime-root` 指定 SSD 路徑，或用 `--runtime-on-artifact-drive` 明確測試 F 槽的即時寫入。全部自有寫入程序停止後，工具將讀到的原始 runtime 檔案複製到 F 槽該次 `runtime-snapshot/`，原件留在執行時使用的路徑。
+執行中的 SQLite 與 Unity 原始記錄預設跟著本次產物存到 `artifacts/desktop-venue/<時間-識別>/`。此開發機的專案位於 F 槽，若要指定獨立目錄，請將 `--runtime-root` 指到 F 槽。使用獨立目錄時，工具等自有寫入程序停止後，再將資料複製到本次的 `runtime-snapshot/`。既有的 `--runtime-on-artifact-drive` 仍可明確選用預設位置。
 
 每個 Unity 程序預設兩個 job worker，可用 `--job-workers 1..16` 明確指定並記錄；[Unity 官方參數說明](https://docs.unity.com/en-us/engine/6000.3/script-reference/unity/jobs/lowlevel/unsafe/jobsutility/jobworkermaximumcount)。此設定不是目前延遲修正的證據；同樣兩個 worker 的 F 槽試跑仍失敗。
 

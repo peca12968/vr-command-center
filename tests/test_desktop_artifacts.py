@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import runpy
 import sys
 import tempfile
 import threading
@@ -115,6 +116,52 @@ class ArtifactTests(unittest.TestCase):
                     self.assertIn('Blocked Python listener', stderr.getvalue())
                     self.assertEqual(verify.call_args_list, [call(player), call(sys.executable)])
                     factory.assert_not_called()
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows native fixture entry points')
+    def test_fixture_runtime_defaults_to_artifacts_and_honors_an_explicit_root(self):
+        cases = (
+            ('start-desktop-venue.py', 'desktop-venue'),
+            ('smoke-unity-player.py', 'unity-player-smoke'),
+        )
+        for script, family in cases:
+            for option in (None, '--runtime-on-artifact-drive', '--runtime-root'):
+                with self.subTest(script=script, option=option), self.directory() as temporary:
+                    root = Path(temporary).resolve()
+                    self.guard(root)
+                    player = root / 'VrCommand.exe'
+                    player.touch()
+                    custom = root / 'separate-runtime'
+                    local_app_data = root / 'local-app-data'
+                    args = [script, '--player-exe', str(player)]
+                    if option:
+                        args.append(option)
+                    if option == '--runtime-root':
+                        args.append(str(custom))
+
+                    # Stop at the first socket so the real CLI and storage setup
+                    # run without a listener, API process, or Unity player.
+                    with (patch.dict(os.environ, LOCALAPPDATA=str(local_app_data)),
+                          patch.object(sys, 'argv', args),
+                          patch('windows_firewall.require_silent_windows_launch'),
+                          patch('local_api.checked_api_command', return_value=([], root, player)),
+                          patch('socket.socket', side_effect=RuntimeError('offline test stops before networking'))):
+                        with self.assertRaisesRegex(RuntimeError, 'offline test stops before networking'):
+                            if family == 'desktop-venue':
+                                with patch.object(venue, 'ROOT', root), patch.object(venue, 'verify_player'):
+                                    venue.main()
+                            else:
+                                script_copy = root / 'scripts' / script
+                                script_copy.parent.mkdir()
+                                script_copy.write_bytes((ROOT / 'scripts' / script).read_bytes())
+                                runpy.run_path(str(script_copy), run_name='__main__')
+
+                    self.assertFalse(local_app_data.exists())
+                    run, = (root / 'artifacts' / family).iterdir()
+                    self.assertTrue((run / 'keys.json').is_file())
+                    if option == '--runtime-root':
+                        self.assertTrue((custom / run.name).is_dir())
+                    else:
+                        self.assertFalse(custom.exists())
 
     def test_concurrent_reader_sees_only_complete_json_and_no_temporary_files_remain(self):
         with self.directory() as temporary:

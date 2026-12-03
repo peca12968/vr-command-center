@@ -20,8 +20,8 @@ parser.add_argument('--seconds',type=int,default=8,choices=range(8,61))
 parser.add_argument('--linked',action='store_true',help='Link all five rooms, with one real desktop client in room 1 and another in room 5')
 parser.add_argument('--maximum-source-age-ms',type=int,default=1500)
 storage=parser.add_mutually_exclusive_group()
-storage.add_argument('--runtime-root',type=Path,help='Directory for new runtime files; default is local application data')
-storage.add_argument('--runtime-on-artifact-drive',action='store_true',help='Use the artifact drive for active journals to test that storage')
+storage.add_argument('--runtime-root',type=Path,help='Separate directory for runtime files; defaults to the run artifact directory')
+storage.add_argument('--runtime-on-artifact-drive',action='store_true',help='Keep runtime files in the run artifact directory (default)')
 args=parser.parse_args()
 if os.name!='nt': raise RuntimeError('This fixture requires a Windows Unity player')
 if not args.player_exe.is_file(): raise RuntimeError('Build the current Unity Desktop player before running this fixture')
@@ -35,9 +35,8 @@ except WindowsFirewallLaunchError as error:
 directory=root/'artifacts/unity-player-smoke'/(time.strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:8])
 directory.mkdir(parents=True,exist_ok=False)
 runtime_directory=directory
-if not args.runtime_on_artifact_drive:
-    runtime_root=args.runtime_root or Path(os.environ['LOCALAPPDATA'])/'VrCommand'/'UnitySmokeRuns'
-    runtime_directory=runtime_root.resolve()/directory.name
+if args.runtime_root is not None:
+    runtime_directory=args.runtime_root.resolve()/directory.name
     if runtime_directory!=directory: runtime_directory.mkdir(parents=True,exist_ok=False)
 tokens={name:secrets.token_hex(32) for name in ['Master','GameServer']}
 (directory/'keys.json').write_text(json.dumps({'OperatorKeys':tokens}),encoding='utf-8')

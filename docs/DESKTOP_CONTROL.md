@@ -17,11 +17,11 @@ API／UI v0.18 增加 [場地檢查](LAYOUT.md)：保存草稿後，選定保存
 先依 DESKTOP 建置目前 API 與 Desktop，於專案根目錄執行：
 
 ```powershell
-$operatorData = Join-Path $env:LOCALAPPDATA 'VrCommand\SimulationRuns'
-python scripts/start-desktop-control.py --runtime-root $operatorData --visible-room 1
+$env:VR_COMMAND_UNATTENDED = '1'
+python scripts/start-desktop-control.py --visible-room 1
 ```
 
-程式碼與播放器在 F 槽，SSD runtime／關閉後複製回 F 的規則與 DESKTOP_VENUE 相同。可指定 `--api-dll`／`--player-exe`；播放器 receipt 必須符合目前來源。預設 900 秒，`--duration 60..1800`；`--visible-room 0` 為全部無圖形，1–5 選擇第一個可操作玩家所在房間。每程序預設兩個 job worker。
+程式碼、播放器和預設的執行資料都在 F 槽。可用 `--runtime-root` 指定 F 槽的獨立目錄，收尾後會保存快照，規則見 [DESKTOP_VENUE.md](DESKTOP_VENUE.md)。可指定 `--api-dll`／`--player-exe`；播放器 receipt 必須符合目前來源。預設 900 秒，`--duration 60..1800`；`--visible-room 0` 為全部無圖形，1–5 選擇第一個可操作玩家所在房間。每程序預設兩個 job worker。
 
 ## 操作
 

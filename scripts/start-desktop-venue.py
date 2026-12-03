@@ -551,8 +551,8 @@ def main():
     parser.add_argument('--check-session-replay-ui', action='store_true', help='Open the original independent and scoped linked replays in the room controller browser')
     parser.add_argument('--job-workers', type=int, choices=range(1,17), default=2, help='Unity job workers per native process; recorded in evidence')
     storage = parser.add_mutually_exclusive_group()
-    storage.add_argument('--runtime-root', type=Path, help='Directory for new runtime files; default is local application data')
-    storage.add_argument('--runtime-on-artifact-drive', action='store_true', help='Use the artifact drive for active journals to test that storage')
+    storage.add_argument('--runtime-root', type=Path, help='Separate directory for runtime files; defaults to the run artifact directory')
+    storage.add_argument('--runtime-on-artifact-drive', action='store_true', help='Keep runtime files in the run artifact directory (default)')
     args = parser.parse_args()
     if args.check_reprepare_ui and (not args.check or not shutil.which('node')):
         parser.error('--check-reprepare-ui requires --check and Chromium')
@@ -561,8 +561,6 @@ def main():
     try: verify_player(args)
     except (OSError, RuntimeError, ValueError) as error: parser.error(str(error))
     if args.check: args.visible_room = 0
-    if args.runtime_root is None and not args.runtime_on_artifact_drive:
-        args.runtime_root = Path(os.environ['LOCALAPPDATA']) / 'VrCommand' / 'DesktopVenueRuns'
     venue = Venue(args)
     try:
         venue.stage('starting', source='Simulation', headsets=0, runtimeDirectory=str(venue.runtime_directory))

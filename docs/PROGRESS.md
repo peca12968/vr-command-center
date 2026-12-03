@@ -1,5 +1,11 @@
 # 開發進度
 
+## 2026-12-03 五房與 Unity 測試的執行資料預設位置
+
+五房工具與雙客戶端 Unity 冒煙測試預設將 SQLite 與原始 journal 存在本次產物目錄。此工作區的產物在 F 槽。既有的 `--runtime-on-artifact-drive` 仍可明確選用預設位置，`--runtime-root` 可指定獨立目錄並沿用收尾快照。原生測試維持 1.5 秒門檻。
+
+Windows 下通過 10 項產物與啟動前檢查。兩個實際 CLI 入口各驗證預設、既有旗標和明確路徑，並在第一個 socket 建立前停止。當前防火牆通知會攔下 Unity Editor 與 Windows 遊戲，Quest USB 查核無 Meta 裝置，當輪尚無原生五房或頭盔結果。
+
 ## 2026-12-03 全房環境預覽
 
 控制台 0.31.336 可在任務編輯器的全房預覽直接查看天氣與白天／夜晚設定。晴天、濃霧、雨與暴風雨沿用觀戰環境的光霧參數，雨線為靜態示意。啟用閃電後可切換雷電亮度定格，全房預覽開啟時可編輯草稿。瀏覽器驗證空房可預覽，天氣及時段能切換，雷電亮度保持定格，物件復原及任務環境儲存讀回正確。16 項環境與素材測試通過。頭盔內的光照及 MR 透視效果仍待實測。 [暴風雨夜間](../artifacts/draft-climate-031336/storm-night.png) · [雷電亮度對照](../artifacts/draft-climate-031336/storm-lightning.png) · [場館包](../artifacts/draft-climate-031336/VRCommand-Venue-0.31.336.zip)
